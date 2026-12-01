@@ -6,8 +6,15 @@
     <description>Recent content on 둥충코딩</description>
     <generator>Hugo</generator>
     <language>ko-kr</language>
-    <lastBuildDate>Wed, 18 Nov 2026 10:56:11 +0900</lastBuildDate>
+    <lastBuildDate>Tue, 01 Dec 2026 20:00:00 +0900</lastBuildDate>
     <atom:link href="https://doongchoong.github.io/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>shore-waves</title>
+      <link>https://doongchoong.github.io/posts/shore-waves/</link>
+      <pubDate>Tue, 01 Dec 2026 20:00:00 +0900</pubDate>
+      <guid>https://doongchoong.github.io/posts/shore-waves/</guid>
+      <description>&lt;p&gt;모래사장에 파도가 밀려왔다가 빠져나가는 장면을 WebGL로 만들어 보았다.&#xA;천수방정식이라고 하며 격자 칸마다 물의 깊이와 속도를 계산해서 실제로 흘려보내는 방식인데&#xA;유체시뮬레이션의 일종이다.&#xA;어떤 구조로 돌아가는지 기록한다.&lt;/p&gt;&#xA;&lt;p&gt;결과물부터 먼저 보면 다음과 같다.&lt;/p&gt;&#xA;&#xA;&lt;style&gt;&#xA;  .sw-frame { display:block; width:100%; aspect-ratio:4/3; border:0; border-radius:8px; margin:0 0 2rem; background:#7d9288; }&#xA;  @media (max-width:600px) { .sw-frame { aspect-ratio:3/4; } }&#xA;&lt;/style&gt;&#xA;&lt;iframe class=&#34;sw-frame&#34; src=&#34;https://doongchoong.github.io/static/shore-waves/&#34; title=&#34;shore-waves&#34; loading=&#34;lazy&#34;&gt;&lt;/iframe&gt;&#xA;&#xA;&lt;p&gt;WebGL2와 float 텍스처가 되는 브라우져에서만 돌아간다.&lt;/p&gt;&#xA;&lt;h2 id=&#34;1-계산용화면용-쉐이더&#34;&gt;1. 계산용/화면용 쉐이더&lt;/h2&gt;&#xA;&lt;p&gt;물에 대한 계산은 전부 프래그먼트 셰이더에서 한다.&#xA;프래그먼트 셰이더는 원래 하나의 픽셀을 어떻게 처리할까를 정하는 것인데&#xA;화면 대신 텍스처에 그리게 하고, 색 대신 수심과 속도를 써넣는다.&#xA;텍스처 전체를 덮는 사각형 하나를 그리면 모든 칸에 대해 셰이더가 한 번씩 돈다.&lt;/p&gt;</description>
+    </item>
     <item>
       <title>CRT터미널</title>
       <link>https://doongchoong.github.io/posts/crt%ED%84%B0%EB%AF%B8%EB%84%90/</link>

@@ -1,0 +1,1120 @@
+<!doctype html>
+<!-- 원본: ../myart/shore-waves/index.html (저장소 밖). 고칠 때는 원본을 고치고 terrain.bin 과 함께 다시 복사한다 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>shore-waves</title>
+<style>
+  html,body{margin:0;height:100%;background:#7d9288;overflow:hidden;font-family:-apple-system,"Apple SD Gothic Neo",sans-serif}
+  canvas{display:block;width:100vw;height:100vh;touch-action:none;cursor:grab}
+  #ui{position:fixed;left:14px;top:14px;background:rgba(255,255,255,.82);border-radius:12px;padding:10px 14px;font-size:12px;color:#33413c;width:190px;backdrop-filter:blur(6px)}
+  #ui label{display:flex;justify-content:space-between;margin-top:6px}
+  #ui input[type=range]{width:100%;margin:2px 0 0}
+  #ui .row{display:flex;gap:6px;margin-top:10px}
+  #ui button{flex:1;border:0;border-radius:8px;padding:6px 0;background:#2e9c94;color:#fff;font-size:12px;cursor:pointer}
+  #ui #bFold{display:block;width:100%;margin:0 0 4px;background:transparent;color:#33413c;text-align:left;padding:2px 0;font-weight:600}
+  #ui.folded{width:auto;padding:6px 12px}
+  #ui.folded > :not(#bFold){display:none}
+  #ui.folded #bFold{margin:0}
+  #msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#fff;font-size:16px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui" class="folded">
+  <button id="bFold" title="옵션 접기/펴기">옵션 ▸</button>
+  <label>파도 높이 <span id="vA"></span></label><input id="sA" type="range" min="0" max="1" step="0.01" value="0.5">
+  <label>파도 주기 <span id="vT"></span></label><input id="sT" type="range" min="10" max="400" step="5" value="240">
+  <label>강물 양 <span id="vQ"></span></label><input id="sQ" type="range" min="0" max="0.2" step="0.005" value="0.05">
+  <label>속도 <span id="vS"></span></label><input id="sS" type="range" min="0" max="32" step="1" value="24">
+  <label>침식 <span id="vE"></span></label><input id="sE" type="range" min="0" max="4" step="0.1" value="0">
+  <div class="row"><button id="bReset">물 리셋</button><button id="bView">시점</button></div>
+  <div class="row"><button id="bTer">지형 초기화</button></div>
+  <div class="row"><button id="bDots">부유물: 어두운 점</button></div>
+  <div class="row"><button id="bFps">프레임</button></div>
+</div>
+<div id="msg"></div>
+<script>
+'use strict';
+const W = 208, H = 480;          // 격자: x = 해안선 방향, y = 0(바다) → H(내륙)
+const DT = 0.056, DT0 = 0.07,   // DT0: 속도 슬라이더 한 칸이 뜻하는 시간. 실제 계산은 더 잘게 쪼개 안정적으로 돌린다
+       G = 40, CF = 0.0016, HS = 13.0, BASE = 1.9;
+
+const MOBILE = matchMedia('(pointer: coarse)').matches || location.search.includes('mobile');   // ?mobile: 폰 설정 시험용
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', {antialias: false, alpha: false});
+function fail(m){ const e = document.getElementById('msg'); e.style.display = 'flex'; e.textContent = m; throw new Error(m); }
+if (!gl) fail('WebGL2 가 필요해요');
+if (!gl.getExtension('EXT_color_buffer_float')) fail('float 렌더 타깃을 지원하지 않는 기기예요');
+const LIN = !!gl.getExtension('OES_texture_float_linear') && !location.search.includes('nolin');   // ?nolin: 모바일 경로 시험용
+
+/* ---------- 지형 (CPU 에서 한 번 생성) ---------- */
+function hsh(x, y){ const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); }
+function vnoise(x, y){
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hsh(xi, yi), b = hsh(xi + 1, yi), c = hsh(xi, yi + 1), d = hsh(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function fbm(x, y){ let s = 0, a = 0.5; for (let k = 0; k < 4; k++){ s += a * vnoise(x, y); x = x * 2.03 + 7.1; y = y * 2.03 + 3.7; a *= 0.5; } return s; }
+function sstep(a, b, x){ const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+function riverX(y){ return 128 + 24 * Math.sin(y * 0.02 + 0.6) + 8 * Math.sin(y * 0.047 + 2.0); }
+
+// 삼각주 물길: 꼭짓점에서 바다 쪽으로 자라며 두 갈래씩 갈라진다
+const DELTA = {x: riverX(292), y: 292, R: 172, hw: 0.9, segs: []};
+(function growDelta(){
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const grow = (x, y, ang, lvl) => {
+    const len = [24, 34, 30, 28, 50][lvl], w = [8, 6.4, 5, 3.8, 2.8][lvl];
+    let d = 0;
+    while (d < len){
+      ang += (rnd() - 0.5) * 0.22;
+      ang = Math.max(-DELTA.hw + 0.08, Math.min(DELTA.hw - 0.08, ang));
+      const nx = x + Math.sin(ang) * 7, ny = y - Math.cos(ang) * 7;
+      DELTA.segs.push([x, y, nx, ny, w]);
+      x = nx; y = ny; d += 7;
+      if (Math.hypot(x - DELTA.x, y - DELTA.y) > DELTA.R + 14) return;
+    }
+    if (lvl < 3){ const sp = 0.22 + rnd() * 0.14; grow(x, y, ang - sp, lvl + 1); grow(x, y, ang + sp, lvl + 1); }
+  };
+  grow(DELTA.x, DELTA.y, 0, 0);
+})();
+const ZOOM = {x: 24, ky: 480 / 384};   // 배치 좌표(256×384 기준) → 격자: 양옆을 잘라 좁히고, 길이는 1.25배로 늘인다
+const terrain = new Float32Array(W * H * 4);
+(function buildTerrain(){
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++){
+    // 배치는 전체 지형 그대로, 높이만 납작하게 (경사를 1/4 로) 해서 물이 가까이서 본 것처럼 넓게 들고 난다
+    const x = ZOOM.x + i + 0.5, y = (j + 0.5) / ZOOM.ky;
+    const y0 = 172 + 20 * Math.sin(x * 0.021 + 0.8) + 9 * Math.sin(x * 0.055 + 2.1) + 16 * (fbm(x * 0.012, 3.3) - 0.5);
+    const s = y - y0;
+    const sq = s / 4;
+    let b = s < 0 ? -1.4 * (1 - Math.exp(s / 128)) : 1.75 * (1 - Math.exp(-(sq * sq / (sq + 14)) / 62)) + 0.003 * sq;
+    const nlow = fbm(x * 0.022, y * 0.022) - 0.47, nhi = fbm(x * 0.09 + 9, y * 0.09) - 0.47;
+    b += nlow * 0.25 * sstep(10, 70, s) + nhi * 0.04 + 0.02 * (fbm(i * 0.07, j * 0.07) - 0.47);
+    // 앞바다 모래톱
+    // 얕은 여울과 깊은 골이 섞인 바닥: 파도가 깊이에 따라 휘고 먼저 깨진다
+    const off = sstep(-8, -40, s) * sstep(0, 26, y);
+    const shoal = fbm(x * 0.013 + 4.2, y * 0.016 + 1.7) - 0.5;
+    b += off * (shoal * 1.3 + nlow * 0.3);
+    if (off > 0) b = Math.min(b, -0.06 + 3 * (1 - off));
+    const bar = (cx, cy, rx, ry, a) => a * Math.exp(-(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2));
+    b += bar(62, 92, 30, 15, 0.45) + bar(196, 118, 26, 13, 0.4) + bar(140, 58, 26, 12, 0.35);
+    b -= bar(118, 120, 16, 60, 0.3) * off;
+    // 강줄기 + 하구에서 갈라지는 물길
+    const xc = riverX(y);
+    const fade = sstep(-30, 5, s);
+    const hw = 7 + 5 * sstep(120, 10, s);
+    let carve = 0.30 * (1 - sstep(hw * 0.45, hw + 4, Math.abs(x - xc)));
+    carve *= sstep(DELTA.y - 40, DELTA.y - 14, y);                 // 꼭짓점 아래는 삼각주가 맡는다
+    b -= carve * fade;
+    let noFoam = sstep(0.02, 0.12, carve * fade), source = Math.hypot(x - riverX(374), y - 374) < 6 ? 1 : 0;  // 강과 삼각주 물길에서는 포말을 만들지 않는다
+    // 삼각주: 꼭짓점에서 부채꼴로 퍼지는 낮은 땅 + 갈라지는 물길
+    {
+      const dx = x - DELTA.x, dy = DELTA.y - y, r = Math.hypot(dx, dy), th = Math.atan2(dx, dy);
+      const rr = r * 0.8;
+      const m = sstep(DELTA.hw + 0.2, DELTA.hw - 0.1, Math.abs(th)) * sstep(DELTA.R + 10, DELTA.R - 12, rr) * sstep(0, 30, r) * sstep(-4, 18, s);   // 앞쪽은 해안선을 따라 끝난다
+      if (m > 0){
+        let dmin = 1e9, wmin = 3;
+        for (const g of DELTA.segs){
+          const ex = g[2] - g[0], ey = g[3] - g[1];
+          const tt = Math.max(0, Math.min(1, ((x - g[0]) * ex + (y - g[1]) * ey) / (ex * ex + ey * ey)));
+          const d = Math.hypot(x - g[0] - ex * tt, y - g[1] - ey * tt) - g[4];
+          if (d < dmin){ dmin = d; wmin = g[4]; }
+        }
+        const zf = 0.06 + 0.40 * Math.max(0, 1 - r / DELTA.R) + 0.03 * nhi + 0.03 * sstep(0, 10, dmin);
+        const ch = 0.22 * (1 - sstep(-wmin * 0.6, 4, dmin));
+        b = b + (zf - ch - b) * m;
+        noFoam = Math.max(noFoam, m * sstep(2.5, 0.5, dmin));   // 물길 안과 둑
+      }
+    }
+    // 잔골과 모래톱: 물가 띠 전체에 구불구불한 골을 새긴다. 물이 차오를 때 골부터 들어오고, 빠질 때 골에 남아 흘러 나간다
+    {
+      const band = sstep(-30, -4, s) * sstep(125, 60, s);
+      if (band > 0){
+        const wx = x + 9 * (fbm(x * 0.02 + 5, y * 0.02) - 0.5), wy = y + 14 * (fbm(x * 0.017, y * 0.017 + 8) - 0.5);
+        const n1 = vnoise(wx * 0.050 + 1.3, wy * 0.019 + 4.1), n2 = 0;
+        const r1 = 1 - sstep(0, 0.07, Math.abs(n1 - 0.5)), r2 = 0;
+        const bump = vnoise(x * 0.03 + 3, y * 0.024 + 6) - 0.5;
+        b += band * (0.09 * bump - 0.11 * r1);
+      }
+    }
+    // 바위
+    let rock = 0;
+    const rk = (cx, cy, R, hgt) => {
+      const d = Math.hypot(x - cx, (y - cy) * 1.15) / R;
+      if (d < 1){
+        const fac = 0.65 + 0.5 * Math.abs(vnoise(x * 0.33 + 5, y * 0.33) - 0.5) * 2;
+        b += hgt * Math.pow(1 - d * d, 0.7) * fac;
+        rock = Math.max(rock, sstep(1, 0.8, d));
+      }
+    };
+    rk(207, y0 + 10, 12, 1.0); rk(194, y0 + 2, 5.5, 0.45);
+    if (j < 30) b = Math.min(b, -1.3 + 1.3 * sstep(4, 30, j));   // 파도를 밀어 넣는 가장자리는 늘 깊게: 골이 지나가도 바닥이 드러나지 않는다
+    b = Math.max(b, -1.75);
+    const k = (j * W + i) * 4;
+    noFoam = Math.max(noFoam, sstep(-5, -16, s));               // 물가보다 바다 쪽(모래톱 포함)에서는 포말 없음
+    terrain[k] = b; terrain[k + 1] = rock; terrain[k + 2] = noFoam; terrain[k + 3] = 0;   // a = 물에 떠 있는 모래 (침식 때 채워진다)
+  }
+})();
+function initialState(){
+  const s = new Float32Array(W * H * 4);
+  for (let k = 0; k < W * H; k++) s[k * 4] = Math.max(0, -terrain[k * 4]);
+  return s;
+}
+
+/* ---------- GL 도우미 ---------- */
+function shader(type, src){
+  if (!LIN) src = src.replace('\n', '\n#define MANUAL_LINEAR\n');   // 소수점 텍스처를 부드럽게 못 읽는 기기(모바일에 많다)는 셰이더에서 직접 보간한다
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)){ console.error(gl.getShaderInfoLog(s), src.split('\n').map((l, i) => (i + 1) + ': ' + l).join('\n')); fail('셰이더 오류'); }
+  return s;
+}
+function program(vs, fs){
+  const p = gl.createProgram();
+  gl.attachShader(p, shader(gl.VERTEX_SHADER, vs)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
+  gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)){ console.error(gl.getProgramInfoLog(p)); fail('링크 오류'); }
+  const loc = {};
+  return {p, u: n => (n in loc ? loc[n] : (loc[n] = gl.getUniformLocation(p, n)))};
+}
+function tex(w, h, ifmt, fmt, type, filter, data){
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, ifmt, w, h, 0, fmt, type, data || null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+function fbo(t, depth){
+  const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+  return f;
+}
+function bindTex(unit, t){ gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); }
+
+/* ---------- 셰이더 ---------- */
+const VS_QUAD = `#version 300 es
+in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`;
+
+const SIM_COMMON = `#version 300 es
+precision highp float; precision highp sampler2D;
+uniform sampler2D S, T; uniform ivec2 N; uniform float dt;
+out vec4 o;
+const float EPS = 1e-4;
+vec4 st(ivec2 c){ return texelFetch(S, clamp(c, ivec2(0), N - 1), 0); }
+float bb(ivec2 c){ return texelFetch(T, clamp(c, ivec2(0), N - 1), 0).r; }
+// 엇갈린 격자: u 는 (i+1/2, j) 면, v 는 (i, j+1/2) 면. 바깥 면은 벽.
+float U(ivec2 c){ if (c.x < 0 || c.x >= N.x - 1) return 0.; c.y = clamp(c.y, 0, N.y - 1); return texelFetch(S, c, 0).g; }
+float V(ivec2 c){ if (c.y < 0 || c.y >= N.y - 1) return 0.; c.x = clamp(c.x, 0, N.x - 1); return texelFetch(S, c, 0).b; }
+`;
+
+// 1단계: 속도 (이류 + 수면 기울기 + 바닥 마찰)
+const FS_VEL = SIM_COMMON + `
+uniform float g, cf, vmax;
+float sampU(vec2 p){ vec2 q = p - vec2(1., .5); vec2 f = floor(q), w = q - f; ivec2 c = ivec2(f);
+  return mix(mix(U(c), U(c + ivec2(1, 0)), w.x), mix(U(c + ivec2(0, 1)), U(c + ivec2(1, 1)), w.x), w.y); }
+float sampV(vec2 p){ vec2 q = p - vec2(.5, 1.); vec2 f = floor(q), w = q - f; ivec2 c = ivec2(f);
+  return mix(mix(V(c), V(c + ivec2(1, 0)), w.x), mix(V(c + ivec2(0, 1)), V(c + ivec2(1, 1)), w.x), w.y); }
+float face(float adv, float cross, float h0, float b0, float h1, float b1){
+  float e0 = b0 + h0, e1 = b1 + h1;
+  float q = adv - g * dt * (e1 - e0);
+  if ((h0 <= EPS && b0 >= e1) || (h1 <= EPS && b1 >= e0)) return 0.;
+  float hu = q > 0. ? h0 : h1;
+  if (hu <= EPS) return 0.;
+  q /= 1. + dt * cf * length(vec2(q, cross)) / max(hu, .08);
+  return clamp(q, -vmax, vmax);
+}
+void main(){
+  ivec2 c = ivec2(gl_FragCoord.xy);
+  vec4 s = st(c); float h = s.r, b = bb(c);
+  float u = 0., v = 0.;
+  if (c.x < N.x - 1){
+    float vav = .25 * (V(c) + V(c + ivec2(1, 0)) + V(c + ivec2(0, -1)) + V(c + ivec2(1, -1)));
+    float adv = sampU(vec2(c) + vec2(1., .5) - dt * vec2(s.g, vav));
+    ivec2 n = c + ivec2(1, 0);
+    u = face(adv, vav, h, b, st(n).r, bb(n));
+  }
+  if (c.y < N.y - 1){
+    float uav = .25 * (U(c) + U(c + ivec2(0, 1)) + U(c + ivec2(-1, 0)) + U(c + ivec2(-1, 1)));
+    float adv = sampV(vec2(c) + vec2(.5, 1.) - dt * vec2(uav, s.b));
+    ivec2 n = c + ivec2(0, 1);
+    v = face(adv, uav, h, b, st(n).r, bb(n));
+  }
+  o = vec4(h, u, v, s.a);
+}`;
+
+// 2단계: 수심 (풍상 유량) + 파도 발생 + 강 수원 + 거품
+const FS_H = SIM_COMMON + `
+uniform float t, A, om, Q, fmode; uniform vec2 src;
+float rnd(float n){ return fract(sin(n * 127.1 + 3.7) * 43758.5453); }
+float foamAt(vec2 p){ vec2 q = p - .5; vec2 f = floor(q), w = q - f; ivec2 c = ivec2(f);
+  return mix(mix(st(c).a, st(c + ivec2(1, 0)).a, w.x), mix(st(c + ivec2(0, 1)).a, st(c + ivec2(1, 1)).a, w.x), w.y); }
+void main(){
+  ivec2 c = ivec2(gl_FragCoord.xy);
+  vec4 s = st(c); float h = s.r, b = bb(c);
+  float uR = U(c), uL = U(c - ivec2(1, 0)), vT = V(c), vB = V(c - ivec2(0, 1));
+  float hE = st(c + ivec2(1, 0)).r, hW = st(c - ivec2(1, 0)).r, hN = st(c + ivec2(0, 1)).r, hS = st(c - ivec2(0, 1)).r;
+  float fR = uR * (uR > 0. ? h : hE), fL = uL * (uL > 0. ? hW : h);
+  float fT = vT * (vT > 0. ? h : hN), fB = vB * (vB > 0. ? hS : h);
+  float hn = max(0., h - dt * (fR - fL + fT - fB));
+
+  // 모래 위 얇은 물막은 스며든다
+  if (b > -.05) hn = max(0., hn - dt * .0009 * smoothstep(.05, .0, hn));
+
+  // 강 수원
+  hn += dt * Q * smoothstep(6.5, 4.5, length((vec2(c) + .5 - src) * vec2(1., .8)));
+
+  // 바다 쪽 경계: 마루가 좁고 골이 평평한 파도를 밀어 넣는다
+  if (c.y < 6){
+    float x = float(c.x);
+    float ph = om * t + 1.6 * sin(x * .013 + t * .011) + .8 * sin(x * .037 - t * .017) + x * .009;
+    // 파도마다 크기를 뽑는다: 대개는 얕게 찰랑이고, 가끔 깊게 밀려든다
+    float wn = om * t / 6.2831853, wk = floor(wn), wf = smoothstep(0., 1., fract(wn));
+    float r1 = mix(rnd(wk), rnd(wk + 1.), wf);                        // 이번 파도
+    float gk = floor(wn / 4.), gf = smoothstep(0., 1., fract(wn / 4.));
+    float r2 = mix(rnd(gk + 71.), rnd(gk + 72.), gf);                 // 서너 번에 걸친 큰 흐름
+    float big = .22 + 1.5 * pow(r1, 1.15) * (.55 + .8 * r2);
+    float env = big * (.62 + .38 * sin(x * .024 + t * .021 + 1.3 * sin(t * .007)));
+    float sw = sin(ph);
+    float eta = A * env * (sw + .35 * (sw * sw - .5)) + A * .15 * sin(om * 1.7 * t + x * .03)   // 마루는 뾰족, 골은 깊게: 골이 물을 다시 끌어낸다
+              + A * .30 * (r2 - .45);                                // 큰 흐름 때는 수위도 조금 오른다
+    hn = mix(hn, max(0., eta - b), .5 * (1. - float(c.y) / 6.));
+  }
+
+  // 거품: 흐름을 따라 실려 가고, 부서지는 곳에서 생기고, 서서히 사라진다
+  vec2 vel = .5 * vec2(uR + uL, vT + vB);
+  float sp = length(vel);
+  float foam = foamAt(vec2(c) + .5 - dt * vel);
+  float gx = (hE > EPS && hW > EPS) ? .5 * ((bb(c + ivec2(1, 0)) + hE) - (bb(c - ivec2(1, 0)) + hW)) : 0.;
+  float gy = (hN > EPS && hS > EPS) ? .5 * ((bb(c + ivec2(0, 1)) + hN) - (bb(c - ivec2(0, 1)) + hS)) : 0.;
+  // 포말은 '밀고 들어오는' 곳에서만 생긴다.
+  //  - 부서지는 파도 앞면: 두꺼운 물이 얕은 물 위로 덮친다 (빠질 때 생기는 물턱은 반대 방향이라 제외)
+  //  - 물끝: 마른 모래 칸으로 밀고 올라가는 맨 앞줄
+  float dx = (hE > EPS && hW > EPS) ? .5 * (hE - hW) : 0., dy = (hN > EPS && hS > EPS) ? .5 * (hN - hS) : 0.;
+  // 수면과 수심이 둘 다 앞쪽으로 뚝 떨어져야 파도 앞면이다 (강물은 수심이 고르고, 여울은 수면이 평평해서 빠진다)
+  float front = max(0., min(-dot(vel, vec2(gx, gy)), -dot(vel, vec2(dx, dy))));
+  float tip = max(max(max(uR, uL) * step(hE, EPS), -min(uR, uL) * step(hW, EPS)), max(max(vT, vB) * step(hN, EPS), -min(vT, vB) * step(hS, EPS)));
+  float wet = step(EPS, hn);
+  float gen = 1.6 * smoothstep(.06, .5, tip) + fmode * .7 * smoothstep(.012, .045, front);
+  gen *= (1. - texelFetch(T, c, 0).b) * smoothstep(-.75, -.4, b) * smoothstep(10., 45., float(c.y));   // 깊은 바다와 가장자리에서는 포말 없음
+  foam = foam * exp(-dt / mix(4., 9., wet)) + dt * gen * wet;
+  foam *= 1. - .3 * texelFetch(T, c, 0).b;                       // 포말 금지 구역으로 흘러든 것도 바로 지운다
+  o = vec4(hn, s.g, s.b, min(foam, 1.0));
+}`;
+
+// 젖은 모래: 물이 닿으면 1, 마르면서 줄어든다
+const FS_WET = `#version 300 es
+precision highp float; precision highp sampler2D;
+uniform sampler2D S, Wt; uniform float dry; out vec4 o;
+void main(){ ivec2 c = ivec2(gl_FragCoord.xy);
+  float h = texelFetch(S, c, 0).r, w = texelFetch(Wt, c, 0).r;
+  o = vec4(max(w - dry, smoothstep(.002, .02, h))); }`;
+
+const VS_MESH = `#version 300 es
+precision highp float; precision highp sampler2D;
+in vec3 a; uniform mat4 M; uniform sampler2D S, T; uniform vec2 N; uniform float hs, base;
+out vec2 uv; out float vk, wy; out vec3 wpos;
+void main(){
+  ivec2 c = ivec2(a.xy);
+  float y = (texelFetch(T, c, 0).r + texelFetch(S, c, 0).r) * hs;
+  if (a.z > .5) y = -base * hs;
+  uv = a.xy / N; vk = a.z; wy = y;
+  wpos = vec3(a.x - N.x * .5, y, -(a.y - N.y * .5));
+  gl_Position = M * vec4(wpos, 1.);
+}`;
+
+const FS_MESH = `#version 300 es
+precision highp float; precision highp sampler2D;
+uniform sampler2D S, T, Wt, Fm; uniform vec2 N; uniform float time, hs, pat, fmode; uniform vec3 L, Vd;
+vec4 bil(sampler2D sm, vec2 uv){
+#ifdef MANUAL_LINEAR
+  vec2 sz = vec2(textureSize(sm, 0)), q = uv * sz - .5, f = fract(q); ivec2 i = ivec2(floor(q)), m = ivec2(sz) - 1;
+  return mix(mix(texelFetch(sm, clamp(i, ivec2(0), m), 0), texelFetch(sm, clamp(i + ivec2(1, 0), ivec2(0), m), 0), f.x),
+             mix(texelFetch(sm, clamp(i + ivec2(0, 1), ivec2(0), m), 0), texelFetch(sm, clamp(i + ivec2(1, 1), ivec2(0), m), 0), f.x), f.y);
+#else
+  return texture(sm, uv);
+#endif
+}
+in vec2 uv; in float vk, wy; in vec3 wpos; out vec4 o;
+float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+vec2 hash2(vec2 p){ float n = hash(p); return vec2(n, hash(p + n + 17.1)); }
+float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p){ float a = .5, s = 0.; for (int k = 0; k < 4; k++){ s += a * noise(p); p = p * 2.03 + 7.1; a *= .5; } return s; }
+float worley(vec2 p){ vec2 i = floor(p), f = fract(p); float d = 1.;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){ vec2 q = vec2(x, y); vec2 r = q + hash2(i + q) - f; d = min(d, dot(r, r)); }
+  return sqrt(d); }
+float dots(vec2 p, float sc, float prob, float seed){ vec2 q = p / sc; vec2 i = floor(q), f = fract(q);
+  if (hash(i + seed) > prob) return 0.;
+  vec2 ctr = .3 + .4 * hash2(i + seed + 3.); float r = .16 + .2 * hash(i + seed + 9.);
+  return smoothstep(r, r * .55, length(f - ctr)); }
+float ripple(vec2 p){ return noise(p * .45 + vec2(0., time * .10)) + .5 * noise(p * 1.1 - vec2(time * .14, 0.)); }
+
+void main(){
+  vec2 px = 1. / N, wp = uv * N;
+  vec4 s = bil(S, uv); vec4 tr = bil(T, uv);
+  float h = s.r, b = tr.r, rock = tr.g, wet = texture(Wt, uv).r;
+
+  // 옆면 (판의 단면)
+  if (vk > .004){
+    vec3 side = wy > b * hs + .02 && h > .003 ? vec3(.16, .58, .58) : vec3(.80, .61, .40) * (.93 + .07 * sin(wy * 2.2));
+    o = vec4(side * .86, 1.); return;
+  }
+
+  float bE = bil(T, uv + vec2(px.x, 0.)).r, bW = bil(T, uv - vec2(px.x, 0.)).r;
+  float bN = bil(T, uv + vec2(0., px.y)).r, bS = bil(T, uv - vec2(0., px.y)).r;
+  float hE = bil(S, uv + vec2(px.x, 0.)).r, hW = bil(S, uv - vec2(px.x, 0.)).r;
+  float hN = bil(S, uv + vec2(0., px.y)).r, hS = bil(S, uv - vec2(0., px.y)).r;
+  vec3 nB = normalize(vec3(-(bE - bW) * .5 * hs, 1., (bN - bS) * .5 * hs));
+  vec2 ge = vec2(bE + hE - bW - hW, bN + hN - bS - hS) * .5;
+  vec3 nE = normalize(vec3(-ge.x * 18., 1., ge.y * 18.));
+
+  // ---- 모래 ----
+  float n1 = fbm(wp * .035), n2 = noise(wp * 1.7);
+  vec3 sand = mix(vec3(.90, .68, .42), vec3(.98, .84, .60), n1) * (.96 + .08 * n2);
+  sand = mix(sand, vec3(.42, .30, .20), .55 * dots(wp, 3.3, .10, 2.) * smoothstep(-.15, .1, b));                       // 잔돌 점
+  // 바위는 로우폴리: 면마다 하나의 법선으로 딱 끊어 칠한다
+  vec3 nF = normalize(cross(dFdx(wpos), dFdy(wpos))); if (nF.y < 0.) nF = -nF;
+  float rockM = smoothstep(.35, .65, rock);
+  float dlF = clamp(dot(nF, L), 0., 1.);
+  vec3 rk = vec3(.47, .39, .36) * (.38 + .92 * dlF) + vec3(.05, .04, .06) * nF.y;
+  float dl = clamp(dot(nB, L), 0., 1.);
+  sand *= .58 + .56 * dl;
+  vec3 sandOnly = sand;                                         // 바위를 섞기 전 모래색 (물 밑바닥용)
+  sand = mix(sand, rk, rockM);
+  vec3 wetSand = sand * mix(vec3(.74, .68, .60), vec3(.62, .62, .62), rockM);
+  vec3 bedSand = sandOnly * vec3(.74, .68, .60);                 // 물에 잠긴 바위 자락은 모래 바닥처럼 칠한다: 바위 둘레에 띠가 생기지 않는다
+  vec3 col = mix(sand, wetSand, wet * .85);
+  {                                                                                         // 젖은 모래의 물 광택
+    float gl0 = wet * wet * (1. - rock);
+    vec3 Hs = normalize(L + Vd);
+    col = mix(col, vec3(.80, .90, .92), gl0 * (.06 + .22 * pow(1. - clamp(dot(nB, Vd), 0., 1.), 2.)));
+    col += gl0 * .04 * pow(max(dot(normalize(nB + vec3(n2 - .5, 0., noise(wp * 1.9 + 3.) - .5) * .12), Hs), 0.), 60.);
+  }
+
+  // ---- 물 ----
+  float cover = smoothstep(.012, .06, h);
+  vec2 vel = s.gb;
+  float p1 = fract(time * .05), p2 = fract(time * .05 + .5);
+  float w1 = 1. - abs(2. * p1 - 1.), w2 = 1. - w1;
+  vec2 fa = wp - vel * p1 * 12., fb = wp - vel * p2 * 12. + vec2(17.3, 5.1);
+  if (cover > 0.){
+    float e = .6;
+    float r0 = w1 * ripple(fa) + w2 * ripple(fb);
+    float rx = w1 * ripple(fa + vec2(e, 0.)) + w2 * ripple(fb + vec2(e, 0.));
+    float ry = w1 * ripple(fa + vec2(0., e)) + w2 * ripple(fb + vec2(0., e));
+    float calm = smoothstep(.0, .25, h);
+    vec3 nW = normalize(nE + vec3(-(rx - r0), 0., (ry - r0)) * .09 * calm);
+
+    float ca = w1 * worley(fa * .22 + time * .05) + w2 * worley(fb * .22 + time * .05);
+    float caustic = 1. + pat * .22 * smoothstep(.45, .8, ca) * smoothstep(1.6, .1, h) * smoothstep(.06, .25, h);
+    vec3 bed = bedSand * caustic;
+    float hc = h;
+    vec3 tr3 = exp(-hc * vec3(2.3, .55, .78));
+    vec3 scat = mix(vec3(.34, .80, .71), vec3(.05, .47, .52), 1. - exp(-hc * .85));
+    vec3 wc = bed * tr3 + scat * (1. - tr3);
+    wc = mix(wc, vec3(.80, .66, .44), clamp(tr.a * 9., 0., .55) * smoothstep(.0, .1, h));     // 모래가 떠 있는 물은 흙빛
+    wc *= .74 + .44 * clamp(dot(nE, L), 0., 1.);
+    wc += .16 * smoothstep(.04, .18, length(ge)) * calm;                                           // 파도 면 음영
+    float fr = pow(1. - clamp(dot(nW, Vd), 0., 1.), 3.);
+    wc = mix(wc, vec3(.82, .93, .95), (.04 + .12 * fr) * calm);
+    vec3 Hh = normalize(L + Vd);
+    float nh = max(dot(nW, Hh), 0.);
+    wc += (pow(nh, 300.) * .22 + pow(nh, 40.) * .03) * calm * mix(1., .3, smoothstep(.25, .9, h));                                // 윤슬
+    wc += .06 * smoothstep(.03, .05, h) * smoothstep(.10, .05, h);                          // 물가 밝은 테
+    col = mix(col, wc, cover);
+  }
+
+  // ---- 거품 ----
+  float f = s.a;
+  if (fmode < .5){
+    // 물끝 방식: 옅은 바탕 + 물끝을 따라가는 흰 선 (알갱이는 따로 점으로 그린다)
+    col = mix(col, vec3(.90, .97, .95), .22 * smoothstep(.1, .9, f) * mix(.35, 1., cover));
+    col = mix(col, vec3(1., .995, .97), .9 * smoothstep(.25, .7, f) * smoothstep(.004, .02, h) * smoothstep(.16, .05, h));
+  } else {
+    // 물살에 실려 가는 포말 층: 무늬는 그리지 않는다. 흐름이 늘이고 뭉친 그대로 보여 준다
+    vec4 fm = texture(Fm, uv); float ff = fm.r;
+    // 구멍: 물에 붙어 다니는 좌표로 둥근 구멍을 뚫는다. 포말이 옅어질수록 구멍이 커져 그물처럼 풀리다 사라진다
+    float m = 0.;
+    if (ff > .2){                                              // 포말이 있는 곳에서만 계산한다
+      vec2 fq = wp + fm.ba;
+      float c1 = worley(fq * .42), c2 = worley(fq * .95 + 7.3);
+      float rad = mix(.62, .30, smoothstep(.25, 1., ff));
+      float lace = smoothstep(rad - .10, rad, c1) * mix(1., smoothstep(.22, .34, c2), .75);
+      m = smoothstep(.22, .40, ff) * lace * cover;
+    }
+    col = mix(col, vec3(1., .995, .97) * (.92 + .08 * dl), m);
+  }
+  o = vec4(col, 1.);
+}`;
+
+// 포말 알갱이: 물살에 실려 다니는 작은 물방울
+const VS_PART = `#version 300 es
+precision highp float; precision highp sampler2D;
+in vec4 a; uniform mat4 M; uniform sampler2D S, T; uniform vec2 N; uniform float hs, ps;
+out float va;
+void main(){
+  ivec2 c = ivec2(clamp(a.xy, vec2(0.), N - 1.));
+  float y = (texelFetch(T, c, 0).r + texelFetch(S, c, 0).r) * hs + .35;
+  va = a.z;
+  gl_Position = M * vec4(a.x - N.x * .5, y, -(a.y - N.y * .5), 1.);
+  gl_PointSize = max(1.2, a.w * ps / gl_Position.w);                // 멀수록 작게
+}`;
+const FS_PART = `#version 300 es
+precision highp float; in float va; uniform vec3 colr; out vec4 o;
+void main(){ vec2 q = gl_PointCoord - .5; float d = length(q);
+  float al = va * smoothstep(.5, .34, d);
+  float sh = .88 + .12 * smoothstep(.3, -.2, q.x + q.y);          // 살짝 입체감
+  o = vec4(colr * sh, al); }`;
+
+// 포말 층 (물 격자의 2배 해상도). 두 번에 나눠 실어 보내서(MacCormack) 번지지 않고 실처럼 늘어나게 한다
+const FOAM_COMMON = `#version 300 es
+precision highp float; precision highp sampler2D;
+uniform sampler2D S, T, F; uniform vec2 N; uniform float dt, fs;   // fs: 포말 층이 물 격자의 몇 배로 촘촘한가
+out vec4 o;
+vec4 bil(sampler2D sm, vec2 uv){
+#ifdef MANUAL_LINEAR
+  vec2 sz = vec2(textureSize(sm, 0)), q = uv * sz - .5, f = fract(q); ivec2 i = ivec2(floor(q)), m = ivec2(sz) - 1;
+  return mix(mix(texelFetch(sm, clamp(i, ivec2(0), m), 0), texelFetch(sm, clamp(i + ivec2(1, 0), ivec2(0), m), 0), f.x),
+             mix(texelFetch(sm, clamp(i + ivec2(0, 1), ivec2(0), m), 0), texelFetch(sm, clamp(i + ivec2(1, 1), ivec2(0), m), 0), f.x), f.y);
+#else
+  return texture(sm, uv);
+#endif
+}
+vec2 velAt(vec2 p){ return vec2(bil(S, (p - vec2(.5, 0.)) / N).g, bil(S, (p - vec2(0., .5)) / N).b); }
+`;
+const FS_FOAM1 = FOAM_COMMON + `
+void main(){ vec2 p = gl_FragCoord.xy / fs; o = texture(F, (p - velAt(p) * dt) / N); }`;
+// r = 포말, g = 물과 함께 떠다니는 얼룩 무늬, ba = 그 물덩이가 원래 있던 자리까지의 거리 (무늬를 물에 붙여 그리는 데 쓴다)
+const FS_FOAM2 = FOAM_COMMON + `
+uniform sampler2D Fh; uniform float seed;
+const float EPS = 1e-4;
+float hash(vec2 q){ q = fract(q * vec2(123.34, 456.21)); q += dot(q, q + 45.32); return fract(q.x * q.y); }
+float noise(vec2 q){ vec2 i = floor(q), f = fract(q); f = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+void main(){
+  vec2 p = gl_FragCoord.xy / fs, v = velAt(p), back = p - v * dt;
+  vec4 a4 = texture(Fh, p / N); vec2 a = a4.rg;                // 앞으로 실어 보낸 값
+  vec2 r = texture(Fh, (p + v * dt) / N).rg;                   // 그걸 다시 되돌린 값
+  vec2 f = a + .5 * (texture(F, p / N).rg - r);                // 오차 보정
+  ivec2 b0 = ivec2(floor(back * fs - .5)), mxi = ivec2(N * fs) - 1;
+  vec2 f00 = texelFetch(F, clamp(b0, ivec2(0), mxi), 0).rg, f10 = texelFetch(F, clamp(b0 + ivec2(1, 0), ivec2(0), mxi), 0).rg;
+  vec2 f01 = texelFetch(F, clamp(b0 + ivec2(0, 1), ivec2(0), mxi), 0).rg, f11 = texelFetch(F, clamp(b0 + ivec2(1, 1), ivec2(0), mxi), 0).rg;
+  f = clamp(f, min(min(f00, f10), min(f01, f11)), max(max(f00, f10), max(f01, f11)));
+
+  float h = bil(S, p / N).r; vec4 tr = bil(T, p / N);
+  // 얼룩 무늬: 마른 곳에서는 새로 뽑고, 물 위에서는 흐름을 따라가며 아주 천천히만 새 무늬로 바뀐다
+  float fresh = .55 * noise(p * .75 + 3.1) + .45 * noise(p * 1.9 + 9.7);
+  f.g = mix(f.g, fresh, h > .004 ? .012 : .5);
+
+  // 씨앗: 마른 모래 쪽으로 밀고 올라가는 물의 앞머리 몇 칸
+  float sp = length(v), near = 0.;
+  vec2 dir = v / max(sp, 1e-4);
+  for (int d = 1; d <= 6; d++){
+    if (bil(S, (p + dir * float(d)) / N).r < EPS){ near = 1. - float(d - 1) / 6.; break; }
+  }
+  float gen = near * smoothstep(.03, .3, sp) * step(.004, h) * (1. - tr.b);
+  float holes = smoothstep(.44, .54, f.g);                     // 무늬의 밝은 쪽만 포말: 구멍이 남는다
+  f.r = max(f.r, gen * mix(holes, 1., near * near * .04) * 1.1);   // 맨 앞은 더 촘촘하게
+
+  f.r *= exp(-dt / 120.) * (1. - .3 * tr.b) * smoothstep(.004, .02, h);   // 물이 빠진 모래 위에서는 바로 사라진다
+  vec2 off = (a4.ba - v * dt) * (h > .004 ? .992 : 0.);       // 마른 곳에서 초기화, 물 위에서는 아주 천천히 제자리로
+  o = vec4(f, clamp(off, -60., 60.));
+}`;
+
+// 침식: 빠른 물은 바닥 모래를 깎아 싣고, 느려지면 내려놓는다. 너무 가파른 비탈은 무너진다
+const FS_ERO = `#version 300 es
+precision highp float; precision highp sampler2D;
+uniform sampler2D S, T, T0; uniform ivec2 N; uniform float dt, K;
+out vec4 o;
+vec4 bil(sampler2D sm, vec2 uv){
+#ifdef MANUAL_LINEAR
+  vec2 sz = vec2(textureSize(sm, 0)), q = uv * sz - .5, f = fract(q); ivec2 i = ivec2(floor(q)), m = ivec2(sz) - 1;
+  return mix(mix(texelFetch(sm, clamp(i, ivec2(0), m), 0), texelFetch(sm, clamp(i + ivec2(1, 0), ivec2(0), m), 0), f.x),
+             mix(texelFetch(sm, clamp(i + ivec2(0, 1), ivec2(0), m), 0), texelFetch(sm, clamp(i + ivec2(1, 1), ivec2(0), m), 0), f.x), f.y);
+#else
+  return texture(sm, uv);
+#endif
+}
+vec4 st(ivec2 c){ return texelFetch(S, clamp(c, ivec2(0), N - 1), 0); }
+vec4 tt(ivec2 c){ return texelFetch(T, clamp(c, ivec2(0), N - 1), 0); }
+void main(){
+  ivec2 c = ivec2(gl_FragCoord.xy);
+  vec4 s = st(c), t = tt(c);
+  float h = s.r, b = t.r, rock = t.g;
+  float uL = c.x > 0 ? st(c - ivec2(1, 0)).g : 0., vB = c.y > 0 ? st(c - ivec2(0, 1)).b : 0.;
+  vec2 vel = .5 * vec2(s.g + uL, s.b + vB); float sp = length(vel);
+  float sed = bil(T, (vec2(c) + .5 - vel * dt) / vec2(N)).a;          // 떠 있는 모래는 물살에 실려 온다
+  float b0 = texelFetch(T0, c, 0).r;
+  float cap = .02 * max(0., sp * sp - .8) * smoothstep(.01, .06, h);       // 이 물살이 실을 수 있는 양
+  float soft = (1. - rock) * smoothstep(30., 60., float(c.y));             // 바위와 바다 쪽 가장자리는 안 깎인다
+  float ex = cap - sed, dz;
+  if (ex > 0.) dz = -K * .00022 * dt * ex * soft * smoothstep(-.5, -.3, b - b0);   // 깎는다 (처음보다 0.5 넘게는 안 판다)
+  else dz = min(sed, -K * .0015 * dt * ex) * smoothstep(.5, .3, b - b0);            // 내려놓는다
+  if (h < .004) dz = sed;                                                  // 물이 빠지면 전부 가라앉는다
+  b += dz; sed = max(0., sed - dz);
+  // 안식각을 넘는 비탈은 이웃으로 흘러내린다
+  float sl = 0.;
+  for (int k = 0; k < 4; k++){
+    ivec2 n = c + ivec2(k == 0 ? 1 : k == 1 ? -1 : 0, k == 2 ? 1 : k == 3 ? -1 : 0);
+    if (n.x < 0 || n.y < 0 || n.x >= N.x || n.y >= N.y) continue;
+    vec4 tn = tt(n);
+    float d = tn.r - t.r;
+    sl += sign(d) * max(0., abs(d) - .07) * (1. - rock) * (1. - tn.g);
+  }
+  b += .12 * min(K, 1.) * sl;
+  // 물살이 센 곳은 살짝 고르게 (격자 줄무늬로 긁히는 것을 막는다), 그리고 아주 천천히 처음 지형으로 되돌아간다
+  float avg = .25 * (tt(c + ivec2(1, 0)).r + tt(c - ivec2(1, 0)).r + tt(c + ivec2(0, 1)).r + tt(c - ivec2(0, 1)).r);
+  b += (avg - t.r) * .004 * smoothstep(.6, 2., sp) * (1. - rock) * min(K, 1.);
+  b += (b0 - b) * 2.2e-4 * dt;
+  o = vec4(b, rock, t.b, sed);
+}`;
+
+const FS_POST = `#version 300 es
+precision highp float;
+uniform sampler2D C; uniform vec2 R; uniform float blur; uniform int taps; out vec4 o;
+void main(){
+  vec2 uv = gl_FragCoord.xy / R;
+  float r = pow(abs(uv.y - .5) * 2., 2.2) * blur;
+  vec3 s = vec3(0.);
+  for (int k = 0; k < 16; k++){ if (k >= taps) break; float an = float(k) * 2.39996, rr = sqrt((float(k) + .5) / float(taps)) * r;
+    s += texture(C, uv + vec2(cos(an), sin(an)) * rr / R).rgb; }
+  s /= float(taps);
+  s = mix(vec3(dot(s, vec3(.3, .59, .11))), s, 1.08);
+  vec2 d = uv - .5; s *= 1. - .18 * dot(d, d) * 2.;
+  o = vec4(s, 1.);
+}`;
+
+/* ---------- 리소스 ---------- */
+const pVel = program(VS_QUAD, FS_VEL), pH = program(VS_QUAD, FS_H), pWet = program(VS_QUAD, FS_WET);
+const pMesh = program(VS_MESH, FS_MESH), pPost = program(VS_QUAD, FS_POST), pPart = program(VS_PART, FS_PART);
+const pFoam1 = program(VS_QUAD, FS_FOAM1), pFoam2 = program(VS_QUAD, FS_FOAM2);
+const FSCALE = MOBILE ? 1 : 2, FW = W * FSCALE, FH = H * FSCALE;   // 폰에서는 포말 층을 물 격자와 같은 해상도로
+const tFoam = [tex(FW, FH, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR, null), tex(FW, FH, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR, null)];
+const tFoamH = tex(FW, FH, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR, null);
+const fFoam = [fbo(tFoam[0]), fbo(tFoam[1])], fFoamH = fbo(tFoamH);
+let fi = 0, foamTick = 0;
+function foamStep(dtF){
+  gl.viewport(0, 0, FW, FH);
+  for (const [pr, target, extra] of [[pFoam1, fFoamH, false], [pFoam2, fFoam[1 - fi], true]]){
+    gl.useProgram(pr.p);
+    gl.uniform1i(pr.u('S'), 0); gl.uniform1i(pr.u('T'), 1); gl.uniform1i(pr.u('F'), 3);
+    gl.uniform2f(pr.u('N'), W, H); gl.uniform1f(pr.u('dt'), dtF); gl.uniform1f(pr.u('fs'), FSCALE);
+    if (extra){ gl.uniform1i(pr.u('Fh'), 4); gl.uniform1f(pr.u('seed'), simT); bindTex(4, tFoamH); }
+    bindTex(0, tA); bindTex(3, tFoam[fi]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  fi = 1 - fi;
+  gl.viewport(0, 0, W, H);
+}
+
+/* ---------- 포말 알갱이 (CPU 에서 물살을 읽어 옮긴다) ---------- */
+const NP = 12000;
+const pX = new Float32Array(NP), pY = new Float32Array(NP), pAge = new Float32Array(NP), pLife = new Float32Array(NP), pSize = new Float32Array(NP);
+const pBuf = new Float32Array(NP * 4), stateCPU = new Float32Array(W * H * 4);
+let pNext = 0, pCount = 0;
+const partVAO = gl.createVertexArray(), partVBO = gl.createBuffer();
+gl.bindVertexArray(partVAO); gl.bindBuffer(gl.ARRAY_BUFFER, partVBO);
+gl.bufferData(gl.ARRAY_BUFFER, pBuf.byteLength, gl.DYNAMIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+function updateParticles(dts){
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fA);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.FLOAT, stateCPU);
+  const st = stateCPU;
+  if (dts > 0 && !P.fmode){
+    // 생성: 파도 가장자리에서만. 마른 모래로 밀고 올라가는 물끝과, 부서지며 덮치는 앞면
+    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const R4 = W * 4, tr = terrain;
+    for (let k = 0; k < 12000; k++){
+      const i = 1 + ((Math.random() * (W - 2)) | 0), j = 1 + ((Math.random() * (H - 2)) | 0), q = (j * W + i) * 4;
+      const h = st[q];
+      if (h < 0.004 || tr[q + 2] > 0.5) continue;
+      const hE = st[q + 4], hW = st[q - 4], hN = st[q + R4], hS = st[q - R4];
+      const uR = st[q + 1], uL = st[q - 3], vT = st[q + 2], vB = st[q - R4 + 2];
+      const tip = Math.max(hE < 1e-4 ? Math.max(uR, uL) : 0, hW < 1e-4 ? -Math.min(uR, uL) : 0, hN < 1e-4 ? Math.max(vT, vB) : 0, hS < 1e-4 ? -Math.min(vT, vB) : 0);
+      let front = 0;
+      if (hE > 1e-4 && hW > 1e-4 && hN > 1e-4 && hS > 1e-4){
+        const dx = 0.5 * (hE - hW), dy = 0.5 * (hN - hS);
+        const gx = dx + 0.5 * (tr[q + 4] - tr[q - 4]), gy = dy + 0.5 * (tr[q + R4] - tr[q - R4]);
+        const vx = 0.5 * (uR + uL), vy = 0.5 * (vT + vB);
+        front = Math.max(0, Math.min(-(vx * gx + vy * gy), -(vx * dx + vy * dy)));
+      }
+      const g = 14 * sm(0.06, 0.5, tip);
+      for (let m = Math.floor(g + Math.random()); m > 0; m--){
+        for (let t = 0; t < 8 && pLife[pNext] > 0; t++) pNext = (pNext + 1) % NP;
+        const n = pNext; pNext = (pNext + 1) % NP;
+        pX[n] = i + Math.random(); pY[n] = j + Math.random(); pAge[n] = 0;
+        pLife[n] = 8 + Math.random() * Math.random() * 22;
+        pSize[n] = 0.75 + Math.random() * Math.random() * 1.7;
+      }
+    }
+  }
+  let c = 0;
+  const jit = 0.35 * Math.sqrt(dts);
+  for (let n = 0; n < NP; n++){
+    if (pLife[n] <= 0) continue;
+    let x = pX[n], y = pY[n];
+    const i = x | 0, j = y | 0;
+    if (i < 1 || j < 1 || i >= W - 1 || j >= H - 1){ pLife[n] = 0; continue; }
+    const q = (j * W + i) * 4, h = st[q];
+    if (h > 0.004){
+      // 엇갈린 격자의 면 속도를 칸 안 위치로 보간
+      const fx = x - i, fy = y - j;
+      const u = st[q - 4 + 1] * (1 - fx) + st[q + 1] * fx, v = st[q - W * 4 + 2] * (1 - fy) + st[q + 2] * fy;
+      x += u * dts + (Math.random() - 0.5) * jit; y += v * dts + (Math.random() - 0.5) * jit;
+      pAge[n] += dts;
+    } else pAge[n] += dts * 2.5;                                  // 모래 위에 남은 방울
+    if (pAge[n] >= pLife[n]){ pLife[n] = 0; continue; }
+    pX[n] = x; pY[n] = y;
+    const a = pAge[n] / pLife[n];
+    const o = c * 4; pBuf[o] = x; pBuf[o + 1] = y; pBuf[o + 2] = Math.min(1, a * 8) * Math.min(1, (1 - a) * 2.5); pBuf[o + 3] = pSize[n];
+    c++;
+  }
+  pCount = c;
+  gl.bindBuffer(gl.ARRAY_BUFFER, partVBO); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pBuf, 0, c * 4);
+}
+const filt = LIN ? gl.LINEAR : gl.NEAREST;
+const tTer0 = tex(W, H, gl.RGBA32F, gl.RGBA, gl.FLOAT, filt, terrain);          // 처음 지형 (기준)
+const tTer = [tex(W, H, gl.RGBA32F, gl.RGBA, gl.FLOAT, filt, terrain), tex(W, H, gl.RGBA32F, gl.RGBA, gl.FLOAT, filt, null)];   // 지금 지형: 침식으로 바뀐다
+const fTer = [fbo(tTer[0]), fbo(tTer[1])];
+let ti = 0, eroTick = 0;
+const ERO_EVERY = 3;
+const pEro = program(VS_QUAD, FS_ERO);
+function erodeStep(dtE){
+  gl.useProgram(pEro.p);
+  gl.uniform1i(pEro.u('S'), 0); gl.uniform1i(pEro.u('T'), 1); gl.uniform1i(pEro.u('T0'), 5);
+  gl.uniform2i(pEro.u('N'), W, H); gl.uniform1f(pEro.u('dt'), dtE); gl.uniform1f(pEro.u('K'), P.ero);
+  bindTex(0, tA); bindTex(1, tTer[ti]); bindTex(5, tTer0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fTer[1 - ti]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  ti = 1 - ti; bindTex(1, tTer[ti]);
+}
+const tA = tex(W, H, gl.RGBA32F, gl.RGBA, gl.FLOAT, filt, initialState());
+const tB = tex(W, H, gl.RGBA32F, gl.RGBA, gl.FLOAT, filt, null);
+const fA = fbo(tA), fB = fbo(tB);
+const tWet = [tex(W, H, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR, null), tex(W, H, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR, null)];
+const fWet = [fbo(tWet[0]), fbo(tWet[1])];
+let wi = 0;
+
+// 화면 전체 사각형
+const quad = gl.createVertexArray(); gl.bindVertexArray(quad);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+// 지형 메시 + 옆면
+const mesh = gl.createVertexArray(); let meshCount = 0;
+(function buildMesh(){
+  const v = [], idx = [];
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) v.push(i + 0.5, j + 0.5, 0);
+  for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++){ const a = j * W + i; idx.push(a, a + 1, a + W, a + 1, a + W + 1, a + W); }
+  const ring = [];
+  for (let i = 0; i < W; i++) ring.push([i, 0]);
+  for (let j = 1; j < H; j++) ring.push([W - 1, j]);
+  for (let i = W - 2; i >= 0; i--) ring.push([i, H - 1]);
+  for (let j = H - 2; j >= 1; j--) ring.push([0, j]);
+  const base = v.length / 3;
+  for (const [i, j] of ring) v.push(i + 0.5, j + 0.5, 0, i + 0.5, j + 0.5, 1);
+  for (let k = 0; k < ring.length; k++){ const a = base + k * 2, b = base + ((k + 1) % ring.length) * 2; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  gl.bindVertexArray(mesh);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+  meshCount = idx.length;
+})();
+
+// 장면 버퍼 (틸트시프트용)
+let tScene = null, fScene = null, rDepth = null;
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2) * Q.scale;
+  const w = Math.max(2, Math.floor(canvas.clientWidth * dpr)), h = Math.max(2, Math.floor(canvas.clientHeight * dpr));
+  if (canvas.width === w && canvas.height === h && tScene) return;
+  canvas.width = w; canvas.height = h;
+  if (tScene){ gl.deleteTexture(tScene); gl.deleteFramebuffer(fScene); gl.deleteRenderbuffer(rDepth); }
+  tScene = tex(w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR, null);
+  rDepth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rDepth);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+  fScene = fbo(tScene, rDepth);
+}
+
+/* ---------- 부유물: 물살 따라 왔다 갔다 하는 점. 위치를 작은 텍스처에 두고 GPU 에서 옮긴다 ---------- */
+// (예전에는 매 프레임 물 상태를 CPU 로 읽어 와서 옮겼는데, 읽는 동안 GPU 가 멈춰 모바일에서 크게 느려졌다)
+const TRW = 28, TRH = 15, NT = TRW * TRH;
+const FS_TRUP = `#version 300 es
+precision highp float; precision highp sampler2D;
+uniform sampler2D P, S, T; uniform vec2 N; uniform float dt, time;
+out vec4 o;
+float hash(vec2 q){ q = fract(q * vec2(123.34, 456.21)); q += dot(q, q + 45.32); return fract(q.x * q.y); }
+void main(){
+  ivec2 id = ivec2(gl_FragCoord.xy);
+  vec4 p = texelFetch(P, id, 0);
+  vec2 x = p.xy; float dry = p.z;
+  if (x.x < 1. || x.y < 4. || x.x >= N.x - 1. || x.y >= N.y - 1. || dry > 60.){
+    // 바다 쪽 물속 아무 데서나 다시 시작 (몇 번 뽑아 보고 물속이 아니면 다음 프레임에 다시)
+    for (int k = 0; k < 4; k++){
+      vec2 q = vec2(2. + hash(vec2(id) + time + float(k) * 7.3) * (N.x - 4.), 8. + hash(vec2(id).yx + time * 1.7 + float(k) * 3.1) * (N.y - 12.));
+      if (texelFetch(T, ivec2(q), 0).r < -.25){ x = q; dry = 0.; break; }
+    }
+  } else {
+    ivec2 c = ivec2(x); vec4 s = texelFetch(S, c, 0);
+    if (s.r > .02){
+      vec2 f = x - vec2(c);
+      x += vec2(mix(texelFetch(S, c - ivec2(1, 0), 0).g, s.g, f.x), mix(texelFetch(S, c - ivec2(0, 1), 0).b, s.b, f.y)) * dt;
+      dry = 0.;
+    } else dry += dt;                                            // 모래에 얹혀 있다가 오래되면 바다에서 다시 시작
+  }
+  o = vec4(x, dry, p.w);
+}`;
+const VS_TR = `#version 300 es
+precision highp float; precision highp sampler2D;
+uniform mat4 M; uniform sampler2D P, S, T; uniform vec2 N; uniform float hs, ps, time, mode;
+out float va;
+void main(){
+  ivec2 id = ivec2(gl_VertexID % ${TRW}, gl_VertexID / ${TRW});
+  vec4 p = texelFetch(P, id, 0);
+  ivec2 c = ivec2(clamp(p.xy, vec2(0.), N - 1.));
+  float y = (texelFetch(T, c, 0).r + texelFetch(S, c, 0).r) * hs + .35;
+  float r = fract(p.w * 7.31), size = .9 + r * r * 2.4, n = float(gl_VertexID);
+  float tw = pow(abs(sin(time * (.22 + .12 * mod(n * 7., 5.)) + n * 2.399)), 12.);     // 흰 반짝이: 대부분 희미하다가 순간 번쩍
+  va = mode > .5 && mode < 1.5 ? .10 + .90 * tw : .6;
+  if (mode > .5 && mode < 1.5) size *= .7 + 1.6 * tw;
+  gl_Position = M * vec4(p.x - N.x * .5, y, -(p.y - N.y * .5), 1.);
+  gl_PointSize = max(1.2, size * ps / gl_Position.w);
+}`;
+const pTrUp = program(VS_QUAD, FS_TRUP), pTr = program(VS_TR, FS_PART);
+const trInit = new Float32Array(NT * 4);
+function seedTracers(){
+  for (let n = 0; n < NT; n++){
+    for (let t = 0; t < 40; t++){
+      const x = 2 + Math.random() * (W - 4), y = 8 + Math.random() * (H - 12);
+      if (terrain[((y | 0) * W + (x | 0)) * 4] < -0.25){ trInit[n * 4] = x; trInit[n * 4 + 1] = y; break; }
+    }
+    trInit[n * 4 + 2] = 0; trInit[n * 4 + 3] = Math.random();
+  }
+  for (const t of tTr){ gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TRW, TRH, gl.RGBA, gl.FLOAT, trInit); }
+}
+const tTr = [tex(TRW, TRH, gl.RGBA32F, gl.RGBA, gl.FLOAT, gl.NEAREST, null), tex(TRW, TRH, gl.RGBA32F, gl.RGBA, gl.FLOAT, gl.NEAREST, null)];
+const fTr = [fbo(tTr[0]), fbo(tTr[1])];
+const trVAO = gl.createVertexArray();
+let tri = 0;
+function updateTracers(dts){
+  gl.useProgram(pTrUp.p);
+  gl.uniform1i(pTrUp.u('P'), 6); gl.uniform1i(pTrUp.u('S'), 0); gl.uniform1i(pTrUp.u('T'), 1);
+  gl.uniform2f(pTrUp.u('N'), W, H); gl.uniform1f(pTrUp.u('dt'), dts); gl.uniform1f(pTrUp.u('time'), simT % 1000);
+  bindTex(0, tA); bindTex(1, tTer[ti]); bindTex(6, tTr[tri]);
+  gl.bindVertexArray(quad); gl.viewport(0, 0, TRW, TRH);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fTr[1 - tri]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  tri = 1 - tri;
+  gl.viewport(0, 0, W, H);
+}
+
+/* ---------- 바위 추가 + 식물 (둥근 덤불과 풀포기) ---------- */
+// 격자 좌표 [x, y, 반지름, 윗면 높이]. 굳힌 지형 위에 얹는다. 평면 몇 장으로 깎은 로우폴리 바윗덩이
+// 물이 열 번에 한 번쯤만 닿는 자리(파도가 가장 깊이 들어올 때의 물끝)를 재서 골랐다. 늘 잠기는 자리에는 놓지 않는다
+const ROCKS = [[158, 328, 8.5, 0.94], [74, 344, 10.5, 0.96], [152, 278, 6.5, 0.86], [27, 353, 7, 0.98]];
+function addRocks(){
+  // 수식으로 만든 원래 바위 두 개는 물가에 있어 자주 잠긴다. 걷어낸다
+  let sx = 0, sy = 0, sw = 0;
+  for (let k = 0; k < W * H; k++){ const m = terrain[k * 4 + 1]; if (m > 0.05){ sx += (k % W) * m; sy += ((k / W) | 0) * m; sw += m; } }
+  const rocks = ROCKS.slice();
+  if (sw > 0){
+    // 바위 혹과, 침식 때 그 둘레에 둥글게 파인 자국까지 한꺼번에 메운다:
+    // 바깥 고리의 높이에 맞춘 비스듬한 평면으로 안쪽을 채우고, 경계는 넓게 섞는다
+    const cx = sx / sw, cy = sy / sw, dist = (i, j) => Math.hypot(i - cx, (j - cy) / 1.25);
+    let n = 0, mx = 0, my = 0, mz = 0, xx = 0, yy = 0, xy = 0, xz = 0, yz = 0;
+    const each = fn => { for (let j = Math.max(0, (cy - 55) | 0); j < Math.min(H, cy + 55); j++) for (let i = Math.max(0, (cx - 45) | 0); i < Math.min(W, cx + 45); i++) fn(i, j, (j * W + i) * 4, dist(i, j)); };
+    each((i, j, k, d) => { if (d > 30 && d < 40 && terrain[k + 1] <= 0.05 && terrain[k + 2] < 0.3){ n++; mx += i; my += j; mz += terrain[k]; } });
+    mx /= n; my /= n; mz /= n;
+    each((i, j, k, d) => { if (d > 30 && d < 40 && terrain[k + 1] <= 0.05 && terrain[k + 2] < 0.3){ const x = i - mx, y = j - my, z = terrain[k] - mz; xx += x * x; yy += y * y; xy += x * y; xz += x * z; yz += y * z; } });
+    const det = xx * yy - xy * xy || 1, ax = (xz * yy - yz * xy) / det, ay = (yz * xx - xz * xy) / det;
+    each((i, j, k, d) => {
+      if (d >= 32) return;
+      const plane = mz + ax * (i - mx) + ay * (j - my) + 0.035 * (fbm(i * 0.05 + 3, j * 0.04) - 0.47);
+      terrain[k] += (plane - terrain[k]) * sstep(32, 19, d);
+      terrain[k + 1] = 0;
+    });
+  }
+  for (const [cx, cy, R, top] of rocks){
+    let seed = Math.floor(cx * 131 + cy * 17) + 1; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    // 윗면 한 장 + 그 둘레를 비스듬히 깎는 어깨면 + 가파른 옆면. 전부의 최솟값이 볼록한 다면체가 된다
+    const planes = [[(rnd() - 0.5) * 0.03, (rnd() - 0.5) * 0.03, top]];
+    const nS = 6 + Math.floor(rnd() * 3), a0 = rnd() * 6.283;
+    for (let q = 0; q < nS; q++){
+      const an = a0 + (q + (rnd() - 0.5) * 0.6) * 6.283 / nS, dx = Math.cos(an), dy = Math.sin(an);
+      const rS = R * (0.72 + 0.26 * rnd()), sl = 0.30 + 0.25 * rnd();
+      planes.push([-dx * sl, -dy * sl, top + sl * rS * 0.80]);                 // 옆면: 중심에서 0.8 rS 되는 곳에서 윗면 높이
+      if (rnd() < 0.7){ const s2 = 0.07 + 0.07 * rnd(); planes.push([-dx * s2, -dy * s2, top + s2 * rS * 0.42]); }   // 어깨면
+    }
+    for (let j = Math.max(0, Math.floor(cy - R * 1.5)); j <= Math.min(H - 1, Math.ceil(cy + R * 1.5)); j++)
+      for (let i = Math.max(0, Math.floor(cx - R * 1.3)); i <= Math.min(W - 1, Math.ceil(cx + R * 1.3)); i++){
+        const dx = i + 0.5 - cx, dy = (j + 0.5 - cy) / 1.2;
+        let z = 1e9;
+        for (const pl of planes) z = Math.min(z, pl[0] * dx + pl[1] * dy + pl[2]);
+        const k = (j * W + i) * 4;
+        if (z > terrain[k]){ terrain[k + 1] = Math.max(terrain[k + 1], sstep(0, 0.06, z - terrain[k])); terrain[k] = z; }
+      }
+  }
+}
+const VS_PLANT = `#version 300 es
+precision highp float; precision highp sampler2D;
+layout(location = 0) in vec3 pos; layout(location = 1) in vec3 nor; layout(location = 2) in vec4 inst; layout(location = 3) in vec4 tint;
+uniform mat4 M; uniform sampler2D T; uniform vec2 N; uniform float hs, time;
+out vec3 vn, vc; out float vy;
+void main(){
+  float cs = cos(inst.w), sn = sin(inst.w);
+  vec3 p = pos * inst.z; p.xz = vec2(cs * p.x - sn * p.z, sn * p.x + cs * p.z);
+  vec3 n = nor; n.xz = vec2(cs * n.x - sn * n.z, sn * n.x + cs * n.z);
+  p.x += tint.a * pos.y * pos.y * inst.z * .22 * sin(time * .12 + inst.x * .31 + inst.y * .17);   // 바람에 살짝 흔들린다
+  float gy = texelFetch(T, ivec2(clamp(inst.xy, vec2(0.), N - 1.)), 0).r * hs;
+  vn = n; vc = tint.rgb; vy = pos.y;
+  gl_Position = M * vec4(inst.x - N.x * .5 + p.x, gy + p.y - .12 * inst.z, -(inst.y - N.y * .5) + p.z, 1.);
+}`;
+const FS_PLANT = `#version 300 es
+precision highp float; uniform vec3 L; in vec3 vn, vc; in float vy; out vec4 o;
+void main(){ float dl = clamp(dot(normalize(vn), L) * .5 + .5, 0., 1.);
+  o = vec4(vc * (.50 + .65 * dl) * (.72 + .28 * clamp(vy, 0., 1.)), 1.); }`;
+const pPlant = program(VS_PLANT, FS_PLANT);
+const plantSets = [];
+function buildPlants(){
+  // 각진 둥근 덩어리 (정이십면체를 한 번 쪼갠 것)
+  const t = (1 + Math.sqrt(5)) / 2;
+  let V = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(v => { const l = Math.hypot(...v); return v.map(c => c / l); });
+  let F = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+  const mid = (a, b) => { const m = [0, 1, 2].map(i => V[a][i] + V[b][i]); const l = Math.hypot(...m); V.push(m.map(c => c / l)); return V.length - 1; };
+  F = F.flatMap(([a, b, c]) => { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); return [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]; });
+  const tri = (out, A, B, C) => {
+    const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+    let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]; const l = Math.hypot(...n) || 1; n = n.map(c => c / l);
+    for (const P3 of [A, B, C]) out.push(P3[0], P3[1], P3[2], n[0], n[1], n[2]);
+  };
+  const bush = [];
+  for (const [ox, oy, oz, r] of [[0, 0.55, 0, 0.62], [0.62, 0.40, 0.18, 0.45], [-0.48, 0.36, -0.42, 0.40], [-0.08, 0.32, 0.66, 0.36]])
+    for (const f of F) tri(bush, ...f.map(i => [ox + V[i][0] * r, oy + V[i][1] * r * 0.8, oz + V[i][2] * r]));
+  const tuft = [];
+  for (let k = 0; k < 11; k++){
+    const an = k * 2.399, lean = 0.25 + 0.5 * ((k * 37) % 10) / 10, len = 0.7 + 0.5 * ((k * 53) % 10) / 10, wd = 0.07;
+    const dx = Math.cos(an), dz = Math.sin(an), bx = dx * 0.12, bz = dz * 0.12;
+    const A = [bx - dz * wd, 0, bz + dx * wd], B = [bx + dz * wd, 0, bz - dx * wd], C = [bx + dx * lean, len, bz + dz * lean];
+    const base = tuft.length; tri(tuft, A, B, C);
+    for (let q = 0; q < 3; q++){ tuft[base + q * 6 + 3] = dx * 0.5; tuft[base + q * 6 + 4] = 0.85; tuft[base + q * 6 + 5] = dz * 0.5; }   // 잎은 위를 본 면처럼 밝게
+  }
+  // 심을 자리: 물길과 바위를 피하고, 무리 지어서
+  let seed = 11; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const pick = (count, minB, cluster, sizes, cols, flex) => {
+    const inst = [], tint = [];
+    for (let tries = 0; inst.length < count * 4 && tries < count * 60; tries++){
+      const x = 3 + rnd() * (W - 6), y = 3 + rnd() * (H - 6), k = ((y | 0) * W + (x | 0)) * 4;
+      if (terrain[k] < minB || terrain[k + 1] > 0.05 || terrain[k + 2] > 0.3) continue;
+      if (fbm(x * 0.021 + 31, y * 0.017) < cluster && rnd() > 0.06) continue;
+      const c = cols[(rnd() * cols.length) | 0], sh = 0.85 + 0.3 * rnd();
+      inst.push(x, y, sizes[0] + rnd() * rnd() * (sizes[1] - sizes[0]), rnd() * 6.283);
+      tint.push(c[0] * sh, c[1] * sh, c[2] * sh, flex);
+    }
+    return [inst, tint];
+  };
+  const make = (geo, [inst, tint]) => {
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(geo), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(inst), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(2, 1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tint), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(3, 1);
+    plantSets.push({vao, verts: geo.length / 6, count: inst.length / 4});
+  };
+  make(bush, pick(150, 0.36, 0.52, [2.0, 4.6], [[0.30, 0.47, 0.22], [0.40, 0.53, 0.25], [0.22, 0.40, 0.22], [0.74, 0.62, 0.28], [0.62, 0.56, 0.26]], 0.15));
+  make(tuft, pick(260, 0.24, 0.46, [2.2, 4.8], [[0.36, 0.52, 0.24], [0.46, 0.56, 0.26], [0.72, 0.64, 0.30], [0.28, 0.44, 0.22]], 1.0));
+  gl.bindVertexArray(null);
+}
+
+/* ---------- 조작 ---------- */
+const Q = MOBILE ? {scale: 0.75, max: 0.75, sim: 1, foamEvery: 20, minFoam: 20} : {scale: 1, max: 1, sim: 1, foamEvery: 10, minFoam: 10};   // 자동 품질 (frame 에서 조절). 폰은 처음부터 가볍게
+const P = {fps: MOBILE ? 30 : 60, ero: 0, dots: 2, fmode: 1, pat: 0, A: 0.5, T: 240, Q: 0.05, steps: 24};
+function bindSlider(id, out, key, fmt){
+  const el = document.getElementById(id), o = document.getElementById(out);
+  const f = () => { P[key] = +el.value; o.textContent = fmt(P[key]); };
+  el.addEventListener('input', f); f();
+}
+bindSlider('sA', 'vA', 'A', v => v.toFixed(2));
+bindSlider('sT', 'vT', 'T', v => v.toFixed(0));
+bindSlider('sQ', 'vQ', 'Q', v => v.toFixed(3));
+bindSlider('sS', 'vS', 'steps', v => v ? '×' + v : '정지');
+bindSlider('sE', 'vE', 'ero', v => v ? '×' + v.toFixed(1) : '끔');
+const cam = {yaw: 0.785, pitch: 0.80, zoom: 1.35};   // 시작 시점: 45도 돌려서 조금 비스듬히 내려다본다
+let simT = 0, shadeT = 0;   // shadeT: 잔물결 무늬용 시계. 속도 슬라이더와 무관하게 일정하게 흐른다
+document.getElementById('bFold').onclick = e => {
+  const f = document.getElementById('ui').classList.toggle('folded');
+  e.target.textContent = f ? '옵션 ▸' : '옵션 ▾';
+};
+document.getElementById('bReset').onclick = () => {
+  gl.bindTexture(gl.TEXTURE_2D, tA); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.FLOAT, initialState()); simT = 0;
+};
+document.getElementById('bView').onclick = () => {
+  if (cam.pitch > 1.4){ cam.yaw = 0.785; cam.pitch = 0.80; } else { cam.yaw = 0; cam.pitch = Math.PI / 2; }
+};
+document.getElementById('bTer').onclick = () => {
+  gl.bindTexture(gl.TEXTURE_2D, tTer[ti]); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.FLOAT, terrain);
+};
+document.getElementById('bDots').onclick = e => { P.dots = (P.dots + 1) % 3; e.target.textContent = '부유물: ' + ['없음', '흰 반짝이', '어두운 점'][P.dots]; };
+{ const b = document.getElementById('bFps'), show = () => { b.textContent = '프레임: 초당 ' + P.fps; }; show(); b.onclick = () => { P.fps = P.fps === 30 ? 60 : 30; show(); }; }
+let drag = null;
+const touches = new Map(); let pinch = 0;                         // 두 손가락 확대
+canvas.addEventListener('pointerdown', e => { touches.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', e => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (touches.size >= 2){
+    const [a, b] = [...touches.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (pinch) cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * d / pinch));
+    pinch = d; drag = null; return;
+  }
+  if (!drag) return;
+  cam.yaw += (e.clientX - drag[0]) * 0.005;
+  cam.pitch = Math.min(Math.PI / 2, Math.max(0.35, cam.pitch + (e.clientY - drag[1]) * 0.005));
+  drag = [e.clientX, e.clientY];
+});
+const endTouch = e => { touches.delete(e.pointerId); pinch = 0; drag = null; };
+canvas.addEventListener('pointerup', endTouch); canvas.addEventListener('pointercancel', endTouch);
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.zoom = Math.min(4, Math.max(0.5, cam.zoom * Math.exp(-e.deltaY * 0.001))); }, {passive: false});
+
+/* ---------- 루프 ---------- */
+function simUniforms(pr){
+  gl.useProgram(pr.p);
+  gl.uniform1i(pr.u('S'), 0); gl.uniform1i(pr.u('T'), 1);
+  gl.uniform2i(pr.u('N'), W, H); gl.uniform1f(pr.u('dt'), DT);
+}
+function simulate(n){
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindVertexArray(quad);
+  gl.viewport(0, 0, W, H);
+  bindTex(1, tTer[ti]);
+  for (let k = 0; k < n; k++){
+    simUniforms(pVel);
+    gl.uniform1f(pVel.u('g'), G); gl.uniform1f(pVel.u('cf'), CF); gl.uniform1f(pVel.u('vmax'), 0.24 / DT);
+    bindTex(0, tA); gl.bindFramebuffer(gl.FRAMEBUFFER, fB); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    simUniforms(pH);
+    gl.uniform1f(pH.u('t'), simT); gl.uniform1f(pH.u('A'), P.A); gl.uniform1f(pH.u('om'), 2 * Math.PI / P.T);
+    gl.uniform1f(pH.u('Q'), P.Q); gl.uniform2f(pH.u('src'), riverX(374) - ZOOM.x, 374 * ZOOM.ky); gl.uniform1f(pH.u('fmode'), P.fmode);
+    bindTex(0, tB); gl.bindFramebuffer(gl.FRAMEBUFFER, fA); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    simT += DT;
+    if (P.ero > 0 && ++eroTick % ERO_EVERY === 0) erodeStep(ERO_EVERY * DT);
+    if (P.fmode && ++foamTick >= Q.foamEvery){ foamStep(foamTick * DT); foamTick = 0; }
+  }
+}
+function draw(){
+  resize();
+  const fk = 60 / P.fps;                                          // 화면을 덜 그리는 만큼 한 번에 더 많이 계산해서 물의 빠르기는 그대로 둔다
+  const sub = Math.round(P.steps * DT0 / DT * Q.sim * fk);
+  simulate(sub);
+  if (!P.fmode) updateParticles(sub * DT); else pCount = 0;      // 물끝 알갱이 방식일 때만 CPU 로 물 상태를 읽는다
+  if (P.dots && sub) updateTracers(sub * DT);
+  // 젖은 모래
+  gl.useProgram(pWet.p); gl.uniform1i(pWet.u('S'), 0); gl.uniform1i(pWet.u('Wt'), 2);
+  gl.uniform1f(pWet.u('dry'), P.steps ? 0.004 * fk : 0);
+  bindTex(0, tA); bindTex(2, tWet[wi]); gl.bindFramebuffer(gl.FRAMEBUFFER, fWet[1 - wi]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  wi = 1 - wi;
+
+  // 장면
+  const cw = canvas.width, ch = canvas.height;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fScene); gl.viewport(0, 0, cw, ch);
+  gl.clearColor(0.49, 0.575, 0.535, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+  const ct = Math.cos(cam.yaw), sn = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  // 원근투영: 중심을 바라보며 뒤로 물러난 카메라. 확대는 거리로 조절한다
+  const half = 285 / cam.zoom, fy = 1 / Math.tan(0.5 * 20 * Math.PI / 180), fx = fy * ch / cw;
+  const D = half * fy, near = 80, far = 8000, za = (far + near) / (far - near), zb = -2 * far * near / (far - near);
+  const M = new Float32Array([
+    ct * fx, sn * sp * fy, za * sn * cp, sn * cp,
+    0, cp * fy, -za * sp, -sp,
+    sn * fx, -ct * sp * fy, -za * ct * cp, -ct * cp,
+    0, 0, za * D + zb, D]);
+  gl.useProgram(pMesh.p);
+  gl.uniformMatrix4fv(pMesh.u('M'), false, M);
+  gl.uniform1i(pMesh.u('S'), 0); gl.uniform1i(pMesh.u('T'), 1); gl.uniform1i(pMesh.u('Wt'), 2); gl.uniform1i(pMesh.u('Fm'), 3);
+  gl.uniform2f(pMesh.u('N'), W, H); gl.uniform1f(pMesh.u('hs'), HS); gl.uniform1f(pMesh.u('base'), BASE);
+  gl.uniform1f(pMesh.u('time'), shadeT += P.steps ? 0.2 * fk : 0); gl.uniform1f(pMesh.u('pat'), P.pat); gl.uniform1f(pMesh.u('fmode'), P.fmode);
+  const Ln = Math.hypot(-0.5, 0.72, -0.48);
+  gl.uniform3f(pMesh.u('L'), -0.5 / Ln, 0.72 / Ln, -0.48 / Ln);
+  gl.uniform3f(pMesh.u('Vd'), -sn * cp, sp, ct * cp);
+  bindTex(0, tA); bindTex(1, tTer[ti]); bindTex(2, tWet[wi]); bindTex(3, tFoam[fi]);
+  gl.bindVertexArray(mesh); gl.drawElements(gl.TRIANGLES, meshCount, gl.UNSIGNED_INT, 0);
+  // 식물
+  gl.useProgram(pPlant.p); gl.uniformMatrix4fv(pPlant.u('M'), false, M);
+  gl.uniform1i(pPlant.u('T'), 1); gl.uniform2f(pPlant.u('N'), W, H); gl.uniform1f(pPlant.u('hs'), HS);
+  gl.uniform1f(pPlant.u('time'), shadeT); gl.uniform3f(pPlant.u('L'), -0.5 / Ln, 0.72 / Ln, -0.48 / Ln);
+  for (const ps of plantSets){ gl.bindVertexArray(ps.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, ps.verts, ps.count); }
+
+  // 물에 떠다니는 부유물, 그 위에 포말 알갱이
+  gl.useProgram(pPart.p); gl.uniformMatrix4fv(pPart.u('M'), false, M);
+  gl.uniform1i(pPart.u('S'), 0); gl.uniform1i(pPart.u('T'), 1);
+  gl.uniform2f(pPart.u('N'), W, H); gl.uniform1f(pPart.u('hs'), HS); gl.uniform1f(pPart.u('ps'), ch * fy / 2);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.DEPTH_TEST);
+  if (P.dots){
+    gl.useProgram(pTr.p); gl.uniformMatrix4fv(pTr.u('M'), false, M);
+    gl.uniform1i(pTr.u('S'), 0); gl.uniform1i(pTr.u('T'), 1); gl.uniform1i(pTr.u('P'), 6);
+    gl.uniform2f(pTr.u('N'), W, H); gl.uniform1f(pTr.u('hs'), HS); gl.uniform1f(pTr.u('time'), shadeT); gl.uniform1f(pTr.u('mode'), P.dots);
+    gl.uniform1f(pTr.u('ps'), ch * fy / 2 * (P.dots === 1 ? 0.6 : 0.65));
+    if (P.dots === 1) gl.uniform3f(pTr.u('colr'), 1, 1, 0.97); else gl.uniform3f(pTr.u('colr'), 0.10, 0.34, 0.30);
+    if (P.dots === 1) gl.blendFunc(gl.SRC_ALPHA, gl.ONE);          // 빛처럼 더해져서 밝게 번진다
+    bindTex(6, tTr[tri]); gl.bindVertexArray(trVAO); gl.drawArrays(gl.POINTS, 0, NT);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  }
+  if (pCount){
+    gl.useProgram(pPart.p);
+    gl.uniform3f(pPart.u('colr'), 1, 0.995, 0.97);
+    gl.bindVertexArray(partVAO); gl.drawArrays(gl.POINTS, 0, pCount);
+  }
+  gl.disable(gl.BLEND); gl.depthMask(true);
+
+  // 틸트시프트
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.DEPTH_TEST);
+  gl.useProgram(pPost.p); gl.uniform1i(pPost.u('C'), 0); gl.uniform2f(pPost.u('R'), cw, ch);
+  gl.uniform1f(pPost.u('blur'), 4.5 * cw / 1400); gl.uniform1i(pPost.u('taps'), MOBILE ? 8 : 16);
+  bindTex(0, tScene); gl.bindVertexArray(quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+// 자동 품질: 프레임이 밀리면 화면 해상도부터 낮추고, 그래도 느리면 포말 층 갱신과 계산 횟수를 줄인다. 여유가 생기면 되돌린다
+let qLast = 0, qAcc = 0, qN = 0, qHold = 0, running = true;
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !running){ running = true; qLast = 0; qAcc = 0; qN = 0; requestAnimationFrame(frame); }   // 돌아오면 이어서
+});
+function frame(now){
+  if (document.hidden){ running = false; return; }              // 화면을 안 볼 때는 완전히 멈춘다
+  requestAnimationFrame(frame);
+  const target = 1000 / P.fps;
+  if (qLast && now - qLast < target - 5) return;                  // 프레임 제한: 아직 때가 안 됐으면 이번 화면 갱신은 건너뛴다
+  if (qLast){ const d = now - qLast; if (d < target * 3){ qAcc += d; qN++; } }   // 탭이 가려졌다 돌아온 긴 공백은 세지 않는다
+  qLast = now;
+  const period = P.fps >= 60 ? 45 : 30;
+  if (qN >= period){
+    const ms = qAcc / qN; qAcc = 0; qN = 0;
+    if (ms > target * 1.25){
+      qHold = 8;                                                   // 낮춘 뒤에는 한동안 다시 올리지 않는다
+      if (Q.scale > 0.5) Q.scale = Math.max(0.5, Q.scale - 0.12);
+      else if (Q.foamEvery < 40) Q.foamEvery += 10;
+      else if (Q.sim > 0.5) Q.sim = Math.max(0.5, Q.sim - 0.125);
+    } else if (ms < target * 1.06 && --qHold < 0){
+      if (Q.sim < 1) Q.sim = Math.min(1, Q.sim + 0.125);
+      else if (Q.foamEvery > Q.minFoam) Q.foamEvery -= 10;
+      else if (Q.scale < Q.max) Q.scale = Math.min(Q.max, Q.scale + 0.06);
+    }
+  }
+  draw();
+}
+
+// 침식을 한동안 돌려 굳힌 지형(terrain.bin)이 있으면 그걸로 시작한다. 없으면 수식으로 만든 지형 그대로
+fetch('terrain.bin').then(r => r.ok ? r.arrayBuffer() : null).then(buf => {
+  if (!buf || buf.byteLength !== W * H * 4) return;
+  const baked = new Float32Array(buf);
+  for (let k = 0; k < W * H; k++) terrain[k * 4] = baked[k];
+}).catch(() => {}).finally(() => {
+  addRocks();
+  for (const t of [tTer0, tTer[0], tTer[1]]){ gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.FLOAT, terrain); }
+  gl.bindTexture(gl.TEXTURE_2D, tA); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W, H, gl.RGBA, gl.FLOAT, initialState());
+  seedTracers();
+  buildPlants();
+  requestAnimationFrame(frame);
+});
+</script>
+</body>
+</html>
