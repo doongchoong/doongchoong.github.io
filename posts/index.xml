@@ -6,8 +6,15 @@
     <description>Recent content in Posts on 둥충코딩</description>
     <generator>Hugo</generator>
     <language>ko-kr</language>
-    <lastBuildDate>Tue, 01 Dec 2026 20:00:00 +0900</lastBuildDate>
+    <lastBuildDate>Tue, 08 Dec 2026 00:50:00 +0900</lastBuildDate>
     <atom:link href="https://doongchoong.github.io/posts/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>neon-editor</title>
+      <link>https://doongchoong.github.io/posts/neon-editor/</link>
+      <pubDate>Tue, 08 Dec 2026 00:50:00 +0900</pubDate>
+      <guid>https://doongchoong.github.io/posts/neon-editor/</guid>
+      <description>&lt;p&gt;최근 webgl을 사용한 것을 이것저것 만들고 있다. 예전부터 만들려고 생각해둔것은&#xA;화려한 텍스트에디터 였다.  토이로 간단하게 만들어보았다.&lt;/p&gt;&#xA;&lt;p&gt;먼저 결과물이다.&lt;/p&gt;&#xA;&#xA;&lt;style&gt;&#xA;  .ne-frame { display:block; width:100%; aspect-ratio:4/3; border:0; border-radius:8px; margin:0 0 2rem; background:#050506; }&#xA;  @media (max-width:600px) { .ne-frame { aspect-ratio:3/4; } }&#xA;&lt;/style&gt;&#xA;&lt;iframe class=&#34;ne-frame&#34; src=&#34;https://doongchoong.github.io/static/neon-editor/&#34; title=&#34;neon-editor&#34; loading=&#34;lazy&#34;&gt;&lt;/iframe&gt;&#xA;&#xA;&lt;ul&gt;&#xA;&lt;li&gt;화면을 클릭하면 데모가 멈추고 직접 입력할 수 있다.&lt;/li&gt;&#xA;&lt;li&gt;&lt;code&gt;배경&lt;/code&gt; 버튼을 누르면 뒷골목, 목욕탕 타일, 비 오는 창, 셔터 순서로 바뀐다.&lt;/li&gt;&#xA;&lt;li&gt;&lt;code&gt;옵션&lt;/code&gt;에는 배경 세기, 필름, 글로우, 강조 단어가 있다.&lt;/li&gt;&#xA;&lt;/ul&gt;&#xA;&lt;p&gt;Vercel에도 올림 &lt;a href=&#34;https://neon-editor-rouge.vercel.app&#34;&gt;neon-editor-rouge.vercel.app&lt;/a&gt;&lt;/p&gt;&#xA;&lt;h2 id=&#34;1-구조&#34;&gt;1. 구조&lt;/h2&gt;&#xA;&lt;p&gt;html 파일 하나로 되어 있다.&#xA;일반적으로 웹 에디터를 구현하는 것처럼 텍스트 편집은 화면 구석에 1px 크기로 숨겨놓은 &lt;code&gt;&amp;lt;textarea&amp;gt;&lt;/code&gt;가 전부 하게 된다.&#xA;커서 이동, 선택, 한글 조합, 복사와 붙여넣기는 브라우져가 원래 해주던 것이고&#xA;canvas는 textarea의 내용과 커서 위치를 읽어서 그리기만 한다.&lt;/p&gt;</description>
+    </item>
     <item>
       <title>shore-waves</title>
       <link>https://doongchoong.github.io/posts/shore-waves/</link>
