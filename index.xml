@@ -6,8 +6,15 @@
     <description>Recent content on 둥충코딩</description>
     <generator>Hugo</generator>
     <language>ko-kr</language>
-    <lastBuildDate>Tue, 08 Dec 2026 00:50:00 +0900</lastBuildDate>
+    <lastBuildDate>Wed, 09 Dec 2026 20:20:00 +0900</lastBuildDate>
     <atom:link href="https://doongchoong.github.io/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>[AI] 보로노이점묘화</title>
+      <link>https://doongchoong.github.io/posts/%EB%B3%B4%EB%A1%9C%EB%85%B8%EC%9D%B4%EC%A0%90%EB%AC%98%ED%99%94/</link>
+      <pubDate>Wed, 09 Dec 2026 20:20:00 +0900</pubDate>
+      <guid>https://doongchoong.github.io/posts/%EB%B3%B4%EB%A1%9C%EB%85%B8%EC%9D%B4%EC%A0%90%EB%AC%98%ED%99%94/</guid>
+      <description>&lt;p&gt;&lt;code&gt;[AI-Written (Claude Opus 5.5)]&lt;/code&gt;&lt;/p&gt;&#xA;&lt;p&gt;기술적이면서 조금은 예술적인 주제가 없을까 해서 클로드에게 물어보았다.&lt;/p&gt;&#xA;&lt;div class=&#34;chatlog&#34; data-style=&#34;bubble&#34; data-date=&#34;2026-12-09&#34;&gt;&#xA;&lt;div class=&#34;chatlog-body&#34;&gt;&#xA;&lt;div class=&#34;chat-turn user-bubble&#34; data-role=&#34;user&#34;&gt;&lt;p&gt;&lt;strong&gt;User&lt;/strong&gt;. 기술적이면서 조금은 예술적인 거 추천해줘&lt;/p&gt;&#xA;&lt;/div&gt;&#xA;&lt;div class=&#34;chat-turn&#34; data-role=&#34;ai&#34; data-who=&#34;Claude&#34;&gt;&lt;p&gt;&lt;strong&gt;🤖 Claude:&lt;/strong&gt;&#xA;기존 글을 보니 이미 디더링, Poisson Disk, 파동함수붕괴, 셀룰러오토마타, 들로네 삼각화, 만델브로트, 크레파스, 나가이 스타일, 파도를 다루셨네요. 이 글들과 겹치지 않으면서 이어지는 주제로 골라봤습니다.&lt;/p&gt;&#xA;&lt;p&gt;&lt;strong&gt;1. 보로노이 점묘화 (Weighted Voronoi Stippling)&lt;/strong&gt;&#xA;사진을 점 수천 개로 다시 그리는 기법입니다. 어두운 곳일수록 점이 빽빽해지도록 Lloyd relaxation을 반복합니다. Poisson Disk, 들로네 삼각화, 디더링과 바로 이어집니다. 점들을 외판원 문제(TSP) 경로로 이으면 한 번도 펜을 떼지 않고 그린 그림(TSP art)이 됩니다.&lt;/p&gt;</description>
+    </item>
     <item>
       <title>neon-editor</title>
       <link>https://doongchoong.github.io/posts/neon-editor/</link>
