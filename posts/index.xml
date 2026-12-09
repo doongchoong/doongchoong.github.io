@@ -6,8 +6,15 @@
     <description>Recent content in Posts on 둥충코딩</description>
     <generator>Hugo</generator>
     <language>ko-kr</language>
-    <lastBuildDate>Wed, 09 Dec 2026 20:20:00 +0900</lastBuildDate>
+    <lastBuildDate>Wed, 09 Dec 2026 21:42:28 +0900</lastBuildDate>
     <atom:link href="https://doongchoong.github.io/posts/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>시스템 품질 지침</title>
+      <link>https://doongchoong.github.io/posts/%EC%8B%9C%EC%8A%A4%ED%85%9C-%ED%92%88%EC%A7%88-%EC%A7%80%EC%B9%A8/</link>
+      <pubDate>Wed, 09 Dec 2026 21:42:28 +0900</pubDate>
+      <guid>https://doongchoong.github.io/posts/%EC%8B%9C%EC%8A%A4%ED%85%9C-%ED%92%88%EC%A7%88-%EC%A7%80%EC%B9%A8/</guid>
+      <description>&lt;p&gt;유명한 엔지니어가 AI를 쓸 때 아래 단어들을 입력한다는 이야기를 들었다.&#xA;무슨 의도인지 궁금해서 Claude에게 물어보았다.&lt;/p&gt;&#xA;&lt;div class=&#34;chatlog&#34; data-style=&#34;bubble&#34; data-date=&#34;2026-12-09&#34;&gt;&#xA;&lt;div class=&#34;chatlog-body&#34;&gt;&#xA;&lt;div class=&#34;chat-turn user-bubble&#34; data-role=&#34;user&#34;&gt;&lt;p&gt;&lt;strong&gt;User&lt;/strong&gt;. 코요테 타임&lt;br&gt;&#xA;히트스톱&lt;br&gt;&#xA;임팩트 프레임&lt;br&gt;&#xA;체감 지연 시간&lt;br&gt;&#xA;낙관적 UI&lt;br&gt;&#xA;우아한 성능 저하&lt;br&gt;&#xA;점진적 정보 공개&lt;br&gt;&#xA;정보 단서&lt;br&gt;&#xA;활성성&lt;br&gt;&#xA;교착 상태 부재&lt;br&gt;&#xA;선형 가능성&lt;/p&gt;&#xA;&lt;p&gt;유명한 엔지니어가 위에 말들을 입력했대 무슨 의도일까?&lt;/p&gt;&#xA;&lt;/div&gt;&#xA;&lt;div class=&#34;chat-turn&#34; data-role=&#34;ai&#34; data-who=&#34;Claude&#34;&gt;&lt;p&gt;&lt;strong&gt;🤖 Claude:&lt;/strong&gt;&#xA;출처 없이 단어만 있어서 확정은 못 하고, 추측입니다. 이 목록은 세 덩어리로 나뉩니다.&lt;/p&gt;&#xA;&lt;ul&gt;&#xA;&lt;li&gt;&lt;strong&gt;게임 필(game feel):&lt;/strong&gt; 코요테 타임(절벽을 막 벗어난 직후에도 점프를 허용하는 유예 시간), 히트스톱(타격 순간 화면을 몇 프레임 멈춰 묵직함을 주는 연출), 임팩트 프레임(타격 순간에 끼워 넣는 과장된 프레임)&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;체감 UX:&lt;/strong&gt; 체감 지연 시간, 낙관적 UI(서버 응답 전에 성공한 것처럼 먼저 보여주기), 우아한 성능 저하, 점진적 정보 공개, 정보 단서(어떻게 쓰는지 알려 주는 시각적 힌트)&lt;/li&gt;&#xA;&lt;li&gt;&lt;strong&gt;동시성 정확성:&lt;/strong&gt; 활성성(liveness, 시스템이 결국 진행한다는 성질), 교착 상태 부재, 선형 가능성(linearizability, 동시 연산이 하나의 순서로 일어난 것처럼 보이는 일관성 모델)&lt;/li&gt;&#xA;&lt;/ul&gt;&#xA;&lt;p&gt;공통점은 &lt;strong&gt;&amp;ldquo;사람이 느끼는 것&amp;quot;과 &amp;ldquo;시스템이 실제로 보장하는 것&amp;quot;을 둘 다 설계한다&lt;/strong&gt;는 점으로 보입니다. 앞의 두 덩어리는 지연이나 부정확한 입력이 있어도 사용자에게 매끄럽고 관대하게 느껴지게 하는 기법입니다. 마지막 덩어리는 그 겉모습 아래에서 데이터와 동작이 틀리지 않게 하는 보장입니다. 낙관적 UI도 결국 나중에 서버와 맞춰 보는 일관성 문제와 이어집니다.&lt;/p&gt;</description>
+    </item>
     <item>
       <title>[AI] 보로노이점묘화</title>
       <link>https://doongchoong.github.io/posts/%EB%B3%B4%EB%A1%9C%EB%85%B8%EC%9D%B4%EC%A0%90%EB%AC%98%ED%99%94/</link>

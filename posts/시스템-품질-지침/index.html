@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ko-kr">
+  <head>
+    <meta charset="UTF-8" />
+<link rel="icon" type="image/svg+xml" href="/favicon/favicon.svg" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>시스템 품질 지침 | 둥충코딩</title>
+<meta name="description" content="" />
+<script>(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t)})();</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&amp;family=Noto&#43;Serif&#43;KR:wght@400&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/site.0c4f21fabe49aef01ba2db9723a1244a658065f0fa71c6daa359e7f3ae11f532.css" integrity="sha256-DE8h&#43;r5JrvAbotuXI6EkSmWAZfD6ccbao1nn864R9TI=">
+
+  </head>
+  <body>
+    <button class="theme-toggle" type="button" aria-label="테마 바꾸기">
+      <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+    <div class="container">
+      
+<div class="post-container">
+  <div class="post-header">
+    <a href="/" class="back-link">← Back to home</a>
+    <h1 class="post-title">시스템 품질 지침</h1>
+    <div class="post-date">December 9, 2026</div>
+  </div>
+  
+    
+        <aside  class="toc" >
+            <nav id="TableOfContents">
+  <ul>
+    <li><a href="#생각">생각</a></li>
+    <li><a href="#지침">지침</a></li>
+  </ul>
+</nav>
+        </aside>
+    
+
+  <div class="post-content">
+    <p>유명한 엔지니어가 AI를 쓸 때 아래 단어들을 입력한다는 이야기를 들었다.
+무슨 의도인지 궁금해서 Claude에게 물어보았다.</p>
+<div class="chatlog" data-style="bubble" data-date="2026-12-09">
+<div class="chatlog-body">
+<div class="chat-turn user-bubble" data-role="user"><p><strong>User</strong>. 코요테 타임<br>
+히트스톱<br>
+임팩트 프레임<br>
+체감 지연 시간<br>
+낙관적 UI<br>
+우아한 성능 저하<br>
+점진적 정보 공개<br>
+정보 단서<br>
+활성성<br>
+교착 상태 부재<br>
+선형 가능성</p>
+<p>유명한 엔지니어가 위에 말들을 입력했대 무슨 의도일까?</p>
+</div>
+<div class="chat-turn" data-role="ai" data-who="Claude"><p><strong>🤖 Claude:</strong>
+출처 없이 단어만 있어서 확정은 못 하고, 추측입니다. 이 목록은 세 덩어리로 나뉩니다.</p>
+<ul>
+<li><strong>게임 필(game feel):</strong> 코요테 타임(절벽을 막 벗어난 직후에도 점프를 허용하는 유예 시간), 히트스톱(타격 순간 화면을 몇 프레임 멈춰 묵직함을 주는 연출), 임팩트 프레임(타격 순간에 끼워 넣는 과장된 프레임)</li>
+<li><strong>체감 UX:</strong> 체감 지연 시간, 낙관적 UI(서버 응답 전에 성공한 것처럼 먼저 보여주기), 우아한 성능 저하, 점진적 정보 공개, 정보 단서(어떻게 쓰는지 알려 주는 시각적 힌트)</li>
+<li><strong>동시성 정확성:</strong> 활성성(liveness, 시스템이 결국 진행한다는 성질), 교착 상태 부재, 선형 가능성(linearizability, 동시 연산이 하나의 순서로 일어난 것처럼 보이는 일관성 모델)</li>
+</ul>
+<p>공통점은 <strong>&ldquo;사람이 느끼는 것&quot;과 &ldquo;시스템이 실제로 보장하는 것&quot;을 둘 다 설계한다</strong>는 점으로 보입니다. 앞의 두 덩어리는 지연이나 부정확한 입력이 있어도 사용자에게 매끄럽고 관대하게 느껴지게 하는 기법입니다. 마지막 덩어리는 그 겉모습 아래에서 데이터와 동작이 틀리지 않게 하는 보장입니다. 낙관적 UI도 결국 나중에 서버와 맞춰 보는 일관성 문제와 이어집니다.</p>
+<p>그래서 의도를 추측하면 다음 중 하나일 가능성이 높습니다.</p>
+<ol>
+<li><strong>실시간 멀티플레이어 게임이나 협업 앱을 설계하려는 것.</strong> 입력은 관대하게 받고, 타격감은 살리고, 네트워크 지연은 가리고, 서버 상태는 일관되게 유지해야 하는 영역입니다.</li>
+<li><strong>AI에게 &ldquo;좋은 인터랙티브 시스템의 평가 기준&quot;을 주려는 것.</strong> 느낌 좋은 것과 올바른 것을 모두 갖춘 설계를 요구하는 체크리스트로 쓴 경우입니다.</li>
+<li><strong>강연이나 글의 키워드 목록.</strong> &ldquo;좋은 소프트웨어는 반응성과 정확성의 균형이다&rdquo; 같은 주제의 개요일 수 있습니다.</li>
+</ol>
+<p>어떤 엔지니어가 어디에 쓴 글인지 알려 주시면, 맥락에 맞춰 더 정확하게 풀어드리겠습니다.</p>
+</div>
+<div class="chat-turn user-bubble" data-role="user"><p><strong>User</strong>. 저것들은 결국 어떤 ui ux 가 가미된 프로그램에 대해서 추구해야하는 목표치를 말하는 어떤 지침으로 볼수 있을까?</p>
+</div>
+<div class="chat-turn" data-role="ai" data-who="Claude"><p><strong>🤖 Claude:</strong>
+네, 그렇게 볼 수 있다고 생각합니다. 다만 &ldquo;UI/UX 지침&quot;이라기보다 &ldquo;<strong>인터랙티브 프로그램의 품질 기준 목록</strong>&ldquo;이라고 부르는 쪽이 더 정확합니다. 목록 안에 UX만이 아니라 시스템 정확성 항목도 섞여 있기 때문입니다.</p>
+<p><strong>세 덩어리가 각각 정하는 목표치</strong></p>
+<table>
+  <thead>
+      <tr>
+          <th>덩어리</th>
+          <th>항목</th>
+          <th>목표</th>
+      </tr>
+  </thead>
+  <tbody>
+      <tr>
+          <td>손맛</td>
+          <td>코요테 타임, 히트스톱, 임팩트 프레임</td>
+          <td>입력에 관대하고, 행동의 결과가 몸으로 느껴질 것</td>
+      </tr>
+      <tr>
+          <td>반응성과 이해 용이성</td>
+          <td>체감 지연 시간, 낙관적 UI, 우아한 성능 저하, 점진적 정보 공개, 정보 단서</td>
+          <td>느리거나 실패해도 빠르고 명확하게 느껴질 것</td>
+      </tr>
+      <tr>
+          <td>올바름</td>
+          <td>활성성, 교착 상태 부재, 선형 가능성</td>
+          <td>겉모습이 어떻든 속은 멈추지도 꼬이지도 않을 것</td>
+      </tr>
+  </tbody>
+</table>
+<p><strong>지침으로 쓸 때 짚어 둘 점</strong></p>
+<ul>
+<li><strong>측정 가능한 기준과 감각적 기준이 섞여 있습니다.</strong> 교착 상태 부재와 선형 가능성은 테스트나 증명으로 검증할 수 있습니다. 히트스톱이나 코요테 타임은 &ldquo;몇 프레임이 맞는가&quot;를 직접 플레이해 보며 조정해야 합니다.</li>
+<li><strong>서로 긴장 관계에 있습니다.</strong> 낙관적 UI는 체감 속도를 올리지만 일관성을 위협합니다. 그래서 두 기준이 같은 목록에 있다는 것 자체가 &ldquo;빠르게 느끼게 하되 틀리지는 마라&quot;는 요구로 읽힙니다.</li>
+<li><strong>게임에서 온 개념이 일반 앱으로 확장됩니다.</strong> 코요테 타임은 플랫포머에서 나왔지만, 일반 앱에서도 &ldquo;사용자가 조금 늦거나 빗나가게 눌러도 의도대로 처리해 주는 관용&quot;으로 일반화할 수 있습니다.</li>
+</ul>
+<p>그래서 이 목록은 &ldquo;무엇을 만들라&quot;가 아니라 <strong>&ldquo;무엇을 만들든 이 수준은 넘어야 한다&quot;는 합격선</strong>에 가깝습니다. 다만 앞서 말씀드렸듯 원 작성자의 실제 의도는 확인하지 못했으니, 이것도 단어들로부터 추론한 해석입니다.</p>
+<p>이 항목들을 실제 프로젝트의 체크리스트나 AI에게 줄 지침 형태로 정리해 드릴 수도 있습니다.</p>
+</div>
+</div>
+</div>
+
+<h2 id="생각">생각</h2>
+<p>소프트웨어를 만들 때 신경 쓰면 아주 좋을 원칙들이다.
+백엔드 개발자로 정확성은 그나마 좀 챙기는 수준에 이르렀지만.
+활성성, 선형 가능성까지 고려하며 개발하고 있었나? 반성이 든다.</p>
+<p>UI/UX, 인터랙티브 시스템을 만드는 데 초점을 맞춘 키워드들이지만
+사실 이는 서버에도 똑같이 적용되는 문제이다.
+서버의 고집?으로 MTS 등에서 온몸 비틀기로 요건을 구현한 것들이 간혹 보이는데.
+어떤 사정이 있었겠지만 참 아쉬운 마음이 든다.</p>
+<h2 id="지침">지침</h2>
+<p>위 항목들을 지침 형태로 만들어 달라고 했다. 문장은 사람이 쓴 것처럼.</p>
+<div class="code-block-wrapper">
+  <div class="code-title">MARKDOWN</div>
+  <div class="highlight_wrap">
+    <div class="highlight"><pre tabindex="0" class="chroma"><code class="language-markdown" data-lang="markdown"><span class="line"><span class="cl"><span class="gh"># 품질 기준
+</span></span></span><span class="line"><span class="cl"><span class="gh"></span>
+</span></span><span class="line"><span class="cl">이 프로그램은 동작하기만 하면 끝이 아니라, 쓰는 사람이 손맛과 속도를 느끼고 속은 절대 꼬이지 않아야 한다. 아래 기준을 만족하는지 항상 확인하면서 작업해 줘.
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## 조작감
+</span></span></span><span class="line"><span class="cl"><span class="gu"></span><span class="k">-</span> 코요테 타임: 사용자가 타이밍을 아주 살짝 놓쳐도 의도한 대로 처리해 줘. 예를 들어 발판에서 떨어진 직후 몇 프레임 안에 점프를 눌렀다면 점프로 인정한다. 유예 시간은 상수로 빼서 나중에 조정할 수 있게 해 줘.
+</span></span><span class="line"><span class="cl"><span class="k">-</span> 히트스톱: 타격이나 중요한 동작이 일어나는 순간에는 화면을 아주 짧게 멈춰서 묵직한 느낌을 줘. 길이는 몇 프레임 단위로 조절 가능해야 한다.
+</span></span><span class="line"><span class="cl"><span class="k">-</span> 임팩트 프레임: 결정적인 순간에는 과장된 프레임이나 이펙트를 한두 장 끼워 넣어 강조해 줘. 남발하면 효과가 죽으니 정말 중요한 순간에만 쓴다.
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## 속도와 반응성
+</span></span></span><span class="line"><span class="cl"><span class="gu"></span><span class="k">-</span> 체감 지연 시간: 실제 처리 속도만 보지 말고 사용자가 느끼는 속도를 기준으로 판단해 줘. 입력하고 0.1초 안에 뭔가 반응이 보여야 하고, 오래 걸리는 작업은 진행 상태를 보여 줘.
+</span></span><span class="line"><span class="cl"><span class="k">-</span> 낙관적 UI: 성공할 가능성이 높은 동작은 서버 응답을 기다리지 말고 먼저 화면에 반영해 줘. 대신 실패하면 깔끔하게 되돌리고 사용자에게 알려야 한다. 되돌리는 경로까지 같이 만들어 줘.
+</span></span><span class="line"><span class="cl"><span class="k">-</span> 우아한 성능 저하: 네트워크가 느리거나 일부 기능이 죽어도 전체가 멈추면 안 돼. 핵심 기능은 계속 쓸 수 있게 하고, 안 되는 부분만 조용히 줄여서 보여 줘.
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## 이해하기 쉬운 화면
+</span></span></span><span class="line"><span class="cl"><span class="gu"></span><span class="k">-</span> 점진적 정보 공개: 처음부터 모든 걸 보여 주지 마. 지금 필요한 것만 먼저 보여 주고, 더 알고 싶어 하면 펼쳐지게 해 줘.
+</span></span><span class="line"><span class="cl"><span class="k">-</span> 정보 단서: 어디를 누를 수 있고 지금 무슨 상태인지, 다음에 뭘 하면 되는지가 설명 없이도 보이게 만들어 줘. 버튼은 버튼처럼, 비활성은 비활성처럼 보여야 한다.
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## 내부 정확성
+</span></span></span><span class="line"><span class="cl"><span class="gu"></span><span class="k">-</span> 활성성: 시스템은 결국 어떻게든 앞으로 나아가야 해. 무한 대기나 영원히 끝나지 않는 재시도가 생기지 않게 타임아웃과 종료 조건을 꼭 넣어 줘.
+</span></span><span class="line"><span class="cl"><span class="k">-</span> 교착 상태 부재: 락을 여러 개 잡는 코드는 순서를 통일하고, 서로를 기다리는 구조가 안 생기게 설계해 줘. 그런 가능성이 보이면 구현 전에 먼저 알려 줘.
+</span></span><span class="line"><span class="cl"><span class="k">-</span> 선형 가능성: 여러 요청이 동시에 와도 결과는 하나의 순서로 일어난 것처럼 일관되게 보여야 해. 낙관적 UI로 먼저 보여 준 상태도 최종적으로는 이 기준에 맞게 서버 상태와 맞춰져야 한다.
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## 작업 방식
+</span></span></span><span class="line"><span class="cl"><span class="gu"></span><span class="k">-</span> 감각으로 판단하는 항목(조작감, 체감 속도)은 수치로 조정 가능하게 만들고, 어떤 값을 골랐는지 이유와 함께 알려 줘.
+</span></span><span class="line"><span class="cl"><span class="k">-</span> 정확성 항목(활성성, 교착, 선형 가능성)은 테스트나 논증으로 확인해 줘. 확신이 없으면 된다고 하지 말고 확인되지 않았다고 말해 줘.
+</span></span><span class="line"><span class="cl">- 기준끼리 부딪치면(예: 빠르게 보이게 하려다 일관성이 깨질 때) 정확성을 우선하고, 그 선택을 설명해 줘.</span></span></code></pre></div>
+  </div>
+</div><p>UI를 넣은 프로그램이나 게임 등을 만든다면 위 지침을 상단에 박아두고 참고해도 좋을 것 같아서 남긴다.</p>
+<p>백엔드 부분에서 초점을 맞출 부분은 아래와 같다.</p>
+<ul>
+<li><strong>교착 상태 부재</strong>: &ldquo;락을 여러 개 잡는 코드는 순서를 통일하고&rdquo;<br>
+서버에서 아주 중요하다. 회사의 규칙으로 두고 여러 파트에서 준수하면 매우 좋다.</li>
+<li><strong>활성성</strong>: &ldquo;시스템은 결국 어떻게든 앞으로 나아가야 해&rdquo;<br>
+배치가 떠올랐다. 배치의 조건을 잘못 짜거나
+사소한 오류로 전체 계좌가 기다리는 형태 금지.</li>
+<li><strong>우아한 성능 저하</strong>: &ldquo;일부 기능이 죽어도 전체가 멈추면 안 돼&rdquo;<br>
+엄청난 부하 상황에서 이중접속 단말기 통보에 부하가 걸려 타임아웃이 난다면?
+통보는 SKIP 하되 주요한 서비스는 끝까지 처리한다.</li>
+<li><strong>정확성 항목</strong>: &ldquo;테스트나 논증으로 확인해 줘&rdquo;<br>
+&ldquo;잘될 것 같다&quot;는 없다. 항상 실측을 기준으로.</li>
+</ul>
+
+  </div>
+  
+  <a href="/" class="back-link">← Back to home</a>
+</div>
+
+    </div>
+    
+<script>
+(function () {
+  var root = document.documentElement, mq = matchMedia('(prefers-color-scheme: dark)');
+  function saved() { try { return localStorage.getItem('theme'); } catch (e) { return null; } }
+  function set(t, save) {
+    root.setAttribute('data-theme', t);
+    if (save) try { localStorage.setItem('theme', t); } catch (e) {}
+    document.dispatchEvent(new CustomEvent('themechange'));
+  }
+  document.querySelector('.theme-toggle').addEventListener('click', function () {
+    set(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark', true);
+  });
+  
+  mq.addEventListener && mq.addEventListener('change', function (e) {
+    if (!saved()) set(e.matches ? 'dark' : 'light', false);
+  });
+})();
+</script>
+
+  </body>
+</html>
