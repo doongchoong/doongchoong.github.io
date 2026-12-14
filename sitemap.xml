@@ -3,12 +3,17 @@
   xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://doongchoong.github.io/posts/</loc>
-    <lastmod>2026-12-09T21:42:28+09:00</lastmod>
+    <lastmod>2026-12-14T23:20:00+09:00</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.5</priority>
   </url><url>
     <loc>https://doongchoong.github.io/</loc>
-    <lastmod>2026-12-09T21:42:28+09:00</lastmod>
+    <lastmod>2026-12-14T23:20:00+09:00</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.5</priority>
+  </url><url>
+    <loc>https://doongchoong.github.io/posts/%EC%A3%BC%EC%8B%9D%EC%8B%AC%EB%A6%AC%EC%8B%9C%EB%AE%AC%EB%A0%88%EC%9D%B4%EC%85%98/</loc>
+    <lastmod>2026-12-14T23:20:00+09:00</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.5</priority>
   </url><url>

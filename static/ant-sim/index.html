@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<!-- 원본: ant-sim/ant1.html. 블로그(doongchoong.github.io)의 blog/static/static/ant-sim/index.html은 이 파일을 그대로 복사한 것이니 이쪽을 고친다 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>주식 하는 클로짱</title>
+<script>
+// 임베딩 모드: 다른 페이지의 iframe 안이거나 주소에 ?embed 가 붙으면 켠다. 제목 띠를 숨기고, 접을 수 있는 칸(힘겨루기, 성격 조절)을 접어 둔다.
+// 바깥 글의 테마(<html data-theme="dark|light">)는 화면이 그려지기 전에 먼저 맞춘다. 바뀌는 것은 맨 아래 스크립트가 따라간다.
+(function () {
+  var el = document.documentElement;
+  if (window.top !== window || new URLSearchParams(location.search).has('embed')) el.classList.add('embed');
+  try { var th = parent.document.documentElement.dataset.theme; if (th === 'dark' || th === 'light') el.style.colorScheme = th; } catch (e) {}
+})();
+</script>
+<style>
+/* 색: 주인공은 오름 빨강·내림 파랑. 나머지는 푸른 기가 도는 무채색(먹색)으로 두고, 보조색은 노랑(평단·익절)과 보라(남과 비교)만 */
+:root{color-scheme:light dark;--bg:light-dark(#f2f4f9,#0b0e17);--ink:light-dark(#111522,#eceff7);--sub:light-dark(#4b5366,#a5aec2);--muted:light-dark(#c8cdd9,#363d50);--line:light-dark(#e2e5ee,#222a3b);--card:light-dark(#ffffff,#131826);--up:light-dark(#e0313b,#ff5a62);--dn:light-dark(#1f5fd6,#5b93ff);--amber:light-dark(#c98a00,#f0b429);--gold:#f5a800;--vio:light-dark(#7a4fd6,#a98bff);--brake:light-dark(#6b7387,#8f99ae)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow-x:clip}
+h1,h2{font-weight:700;line-height:1.2;margin:0}
+button,select{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.top{background:var(--ink);color:var(--card);padding:14px max(4vw,14px)}
+.top h1{font-size:clamp(20px,3vw,28px)}
+.wrap{max-width:1240px;margin:0 auto}
+main{padding:14px max(4vw,14px) 40px}
+.g{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);grid-template-areas:"chart mind" "ctrl mind";grid-template-rows:auto 1fr;gap:14px}
+.chartbox{grid-area:chart}.mind{grid-area:mind}.ctrlbox{grid-area:ctrl}
+.card{background:var(--card);border:1.5px solid var(--ink);border-radius:14px;padding:16px}
+.card h2{font-size:17px}
+.small{font-size:13px;color:var(--sub);margin:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{border:1.5px solid var(--ink);background:var(--card);border-radius:999px;padding:6px 13px;min-height:38px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--card)}
+.btn{border:0;background:var(--ink);color:var(--card);border-radius:999px;padding:8px 18px;min-height:40px;font-weight:600}
+.ico{width:48px;height:48px;border-radius:50%;border:0;background:var(--ink);color:var(--card);display:grid;place-items:center;flex:none}
+.ico svg,.seg svg,.chip svg{width:22px;height:22px;fill:currentColor;display:block}
+.seg{display:flex;border:1.5px solid var(--ink);border-radius:999px;overflow:hidden;background:var(--card)}
+.seg button{border:0;background:none;padding:6px 16px;min-height:40px;display:flex;align-items:center;gap:4px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--card)}
+.chip.withico{display:flex;align-items:center;gap:6px}
+.chip.force{font-weight:600}.chip.force svg{width:16px;height:16px}
+.chip.force.up{border-color:var(--up);color:var(--up)}.chip.force.dn{border-color:var(--dn);color:var(--dn)}
+.chip.force.up[aria-pressed=true]{background:var(--up);color:var(--card)}.chip.force.dn[aria-pressed=true]{background:var(--dn);color:var(--card)}
+#stamp{position:absolute;top:14px;right:14px;pointer-events:none;opacity:0;font-size:15px;font-weight:700;line-height:1;padding:7px 12px;border-radius:999px;white-space:nowrap}
+#stamp.buy{background:var(--up);color:#fff}#stamp.win{background:var(--gold);color:#2b1d00}#stamp.loss{background:var(--dn);color:#fff}
+select{border:1.5px solid var(--ink);background:var(--card);border-radius:999px;padding:6px 12px;min-height:38px}
+#pc{width:100%;height:340px;display:block;margin-top:10px}
+#ec{width:100%;height:64px;display:block;border-top:1px solid var(--line)}
+.mind{display:flex;flex-direction:column;align-items:center;text-align:center;position:relative}
+.mind h2{align-self:flex-start}
+#face{width:min(100%,230px);aspect-ratio:1;object-fit:contain;margin:4px 0 2px}
+#say{font-size:clamp(20px,2.2vw,26px);font-weight:700;line-height:1.3;margin:6px 0 2px}
+.gbox{width:100%;margin-top:14px}
+.gauge{position:relative;height:22px;border-radius:999px;background:linear-gradient(90deg,var(--dn),var(--muted) 50%,var(--up))}
+.needle{position:absolute;top:-5px;width:6px;height:32px;margin-left:-3px;background:var(--ink);border:1.5px solid var(--card);border-radius:3px;transition:left .6s ease}
+.gl{display:flex;justify-content:space-between;font-size:13px;color:var(--sub);margin-top:6px}
+.why{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px;width:100%;text-align:left}
+.why li{border:1.5px solid var(--line);border-radius:10px;padding:7px 12px;font-size:14px;display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.why li.ghost{visibility:hidden}
+.why .t{font-weight:600}
+.why .ax{font-size:12.5px;color:var(--sub);white-space:nowrap}
+.stat2{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;width:100%;margin-top:14px;text-align:left}
+.stat2 .k{display:block;font-size:13px;color:var(--sub)}
+.stat2 b{font-size:17px}
+.stat2 .ret{text-align:right}
+.stat2 .ret b{font-size:clamp(30px,3vw,38px);line-height:1.1;font-weight:800}
+.forces{width:100%;text-align:left;margin-top:14px}
+/* 접는 칸: 힘겨루기 막대, 성격 조절. 혼자 열면 펼쳐 있고 임베딩 모드에서는 접혀 있다 */
+.fold>summary{display:flex;align-items:center;gap:8px;min-height:32px;font-size:13px;color:var(--sub);cursor:pointer;list-style:none;border-radius:8px}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::before{content:"";flex:none;width:7px;height:7px;margin:0 3px 0 4px;border-right:2px solid;border-bottom:2px solid;transform:rotate(-45deg);transition:transform .2s}
+.fold[open]>summary::before{transform:rotate(45deg) translate(-2px,-2px)}
+#axD{margin-top:8px}
+.fb{display:grid;grid-template-columns:96px 1fr 30px;align-items:center;gap:8px;font-size:13px;margin-top:5px}
+.fb.sum{font-weight:700}
+.fb .b{height:12px;border-radius:6px;background:var(--line);overflow:hidden}
+.fb .b i{display:block;height:100%;width:0;border-radius:6px;transition:width .4s ease}
+.fb .n{text-align:right}
+.bar{margin-bottom:14px}.pair{display:flex;gap:8px;flex:none}
+.chip[aria-expanded=true]{background:var(--ink);color:var(--card)}#mktBtn svg{width:18px;height:18px}
+.mkt{margin-bottom:14px}.mkt .ctl{margin-top:8px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px;margin-top:8px}
+.sl label{display:flex;justify-content:space-between;font-size:14px;gap:8px}
+input[type=range]{width:100%;accent-color:var(--ink);height:28px}
+.axes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 22px;margin-top:8px}
+.axes .d{font-size:12.5px;color:var(--sub);margin:0}
+@media (max-width:820px){
+ .g{grid-template-columns:1fr;grid-template-areas:"chart" "mind" "ctrl";grid-template-rows:auto}
+ .top{padding-block:10px}
+ .card{padding:12px}
+ .bar{margin-bottom:10px}.bar .pair .chip{padding-inline:10px}.bar #pace{display:none}.mkt{margin-bottom:10px}
+ #pc{height:200px}
+ #ec{height:52px}
+ .mind{display:grid;grid-template-columns:116px minmax(0,1fr);gap:0 14px;text-align:left;align-items:center}
+ .mind h2{display:none}
+ #stamp{top:8px;left:8px;right:auto;font-size:13px;padding:6px 10px}
+ #face{grid-row:1/span 3;width:116px;margin:0}
+ #say{margin:0;font-size:20px;grid-area:1/2}
+ .stat2{grid-area:2/2;margin-top:2px}
+ .stat2 .ret b{font-size:28px}
+ .gbox{grid-area:3/2;margin-top:6px}
+ .why{grid-row:4;grid-column:1/-1;margin-top:10px}
+ .forces{grid-row:5;grid-column:1/-1;margin-top:10px}
+ .why li{padding:6px 10px}
+ .why .ax{display:none}
+}
+@media (max-width:350px){#mktBtn span{display:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* 임베딩 모드: 바탕은 바깥 글에 맡기고, 여백은 카드 테두리와 포커스 링이 안 잘릴 만큼만 둔다 */
+.embed body{background:none}
+.embed .top{display:none}
+.embed main{padding:4px}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><h1>주식 하는 클로짱</h1></div></header>
+<main><div class="wrap">
+ <div class="row bar" role="group" aria-label="재생">
+  <button class="ico" id="play" aria-label="일시정지"></button>
+  <div class="seg" role="group" aria-label="속도">
+   <button data-sp="normal" aria-pressed="true">보통</button>
+   <button data-sp="fast" aria-pressed="false">빠르게<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6v12l8.5-6zM12.5 6v12L21 12z"/></svg></button>
+  </div>
+  <button class="chip withico" id="reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1.5L7 6l5 4.5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>새로 시작</button>
+  <div class="pair"><button class="chip withico force up" id="fUp" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5l8 13H4z"/></svg>강제 상승</button>
+  <button class="chip withico force dn" id="fDn" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19L4 6h16z"/></svg>강제 하락</button>
+   <button class="chip withico" id="mktBtn" aria-expanded="false" aria-controls="mkt" aria-label="시장 설정"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10v2H3zM17 6h4v2h-4zM13 4h4v6h-4zM3 16h4v2H3zM11 16h10v2H11zM7 14h4v6H7z"/></svg><span>시장 설정</span></button></div>
+  <span class="small" id="pace" aria-hidden="true"></span>
+ </div>
+ <div class="card mkt" id="mkt" hidden>
+ <p class="small" id="scenD"></p>
+ <div class="ctl">
+  <div class="sl"><label for="vol"><span>하루 변동성</span><b id="volV" class="num"></b></label><input type="range" id="vol" min="0.5" max="6" step="0.5" value="2.5"></div>
+  <div class="sl"><label for="crowd"><span>남들 수익률</span><b id="crowdV" class="num"></b></label><input type="range" id="crowd" min="-30" max="30" step="1" value="3"></div>
+ </div>
+ </div>
+<div class="g">
+ <section class="card chartbox" aria-labelledby="hC">
+  <div class="row" style="justify-content:space-between">
+   <h2 id="hC">주가</h2>
+   <label class="row small" style="gap:6px">흐름 <select id="scen"></select></label>
+  </div>
+  <canvas id="pc" role="img" aria-label="일봉 캔들 차트. 개미의 평단, 기준점, 매매 시점이 함께 표시됨"></canvas>
+  <canvas id="ec" role="img" aria-label="차트와 같은 시간축의 심리 변화. 위는 기쁨, 아래는 고통"></canvas>
+  <p class="small num" id="stat" style="margin-top:6px"></p>
+ </section>
+
+ <div class="ctrlbox">
+  <p class="small" style="margin-top:6px">빨강 양봉 · 파랑 음봉 · 주황 평단 · 점선 기준점(익숙해진 가격) · ▲ 매수 ▼ 매도 · 차트 아래 띠는 심리 변화(회색은 보유 중)</p>
+ </div>
+
+ <section class="card mind" aria-labelledby="hM">
+  <h2 id="hM">지금 마음</h2>
+  <div id="stamp" aria-hidden="true"></div>
+  <img id="face" alt="">
+  <p id="say" aria-live="polite">아직 시세를 안 봤습니다</p>
+  <ul class="why" id="why"></ul>
+  <div class="stat2 num">
+   <div><span class="k" id="pK">오늘 살 확률</span><b id="pV">–</b></div>
+   <div class="ret"><span class="k" id="rK">계좌 수익률</span><b id="rV">–</b></div>
+  </div>
+  <div class="gbox">
+   <div class="gauge" aria-hidden="true"><div class="needle" id="needle" style="left:50%"></div></div>
+   <div class="gl"><span>고통</span><b id="emoV" class="num"></b><span>기쁨</span></div>
+  </div>
+  <details class="fold forces" id="forcesD" open><summary id="forcesT">힘겨루기</summary><div class="num" id="forces"></div></details>
+ </section>
+</div>
+
+<section class="card" style="margin-top:14px" aria-labelledby="hS">
+ <h2 id="hS">유형 세팅</h2>
+ <p class="small" style="margin:2px 0 10px">대표 유형을 고르거나, 아래에서 성격을 직접 조절해요. 0~100이고 50이 보통이에요.</p>
+ <div class="row" id="presets" role="group" aria-label="대표 유형"></div>
+ <details class="fold" id="axD" open><summary>성격 직접 조절</summary><div class="axes" id="axes"></div></details>
+</section>
+</div></main>
+<script>if (document.documentElement.classList.contains('embed')) for (const d of document.querySelectorAll('.fold')) d.open = false;</script>
+
+<script src="model/ant7.js"></script>
+<script src="faces/faces.js"></script>
+<script>
+(() => {
+const A = Ant7, $ = (id) => document.getElementById(id);
+const probe = document.createElement('i'); probe.style.display = 'none'; document.body.appendChild(probe);
+const css = (n) => { probe.style.color = `var(${n})`; return getComputedStyle(probe).color; };
+let seed = Date.now() % 1e9;
+const rand = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+const fmt = (v) => Math.round(v).toLocaleString('ko-KR'), pct = (v) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1) + '%';
+
+// ================= 주가 =================
+// 캔들은 {d(일), o, h, l, c} 배열 하나로만 그린다. 가격을 만드는 쪽(feed)은 next(t, dt, Q) → 새 가격만 내면 된다.
+// 실제 데이터를 넣을 때는 일봉을 따라가는 feed를 하나 더 만들면 되고, 차트와 개미 쪽은 고칠 게 없다.
+const DT = 1 / 48, START = 10000;
+let sc = null; // 흐름별 내부 상태
+const step = (Q, mu, jump = 0) => Math.max(100, Math.round(Q * Math.exp(mu * DT + (+$('vol').value / 100) * Math.sqrt(DT) * gauss() + jump) / 10) * 10);
+const SCEN = {
+  rw: { n: '랜덤워크', d: '추세 없이 무작위로 움직임. 언젠가는 평단으로 돌아오는, 개미에게 착한 주가.', next: (t, dt, Q) => step(Q, 0) },
+  real: { n: '현실형', d: '상승·하락·횡보 국면이 몇 주씩 번갈아 오고, 가끔 하루 −10~25% 급락이 섞임.',
+    next(t, dt, Q) { if (rand() < DT / 18) { const u = rand(); sc.reg = u < 0.35 ? 0.004 : u < 0.7 ? -0.004 : 0; } return step(Q, sc.reg + 0.0023, rand() < DT * 0.012 ? -(0.1 + 0.15 * rand()) : 0); } },
+  up: { n: '꾸준한 상승', d: '하루 평균 +0.4%씩 오르고, 2~3주마다 며칠간 5~8% 눌림.', next: (t, dt, Q) => step(Q, (t % 18) > 14 ? -0.018 : 0.008) },
+  v: { n: 'V자 반등', d: '20일 동안 약 −35% 빠진 뒤 20일 동안 되돌아옴.', next: (t, dt, Q) => step(Q, t < 10 ? 0 : t < 30 ? -0.021 : t < 50 ? 0.021 : 0) },
+  theme: { n: '테마 몰이', d: '조용하다가 15일간 급등(약 +80%), 사흘 만에 급락, 그 뒤 몇 달간 흘러내림.', next: (t, dt, Q) => step(Q, t < 15 ? 0 : t < 30 ? 0.04 : t < 33 ? -0.09 : t < 120 ? -0.008 : 0) },
+  crash: { n: '급락 후 횡보', d: '10일째 하루에 −25%. 그 뒤로는 방향 없이 출렁임.', next(t, dt, Q) { let j = 0; if (!sc.done && t >= 10) { sc.done = 1; j = Math.log(0.75); } return step(Q, 0, j); } },
+  endless: { n: '끝없는 하락', d: '하루 평균 약 −0.6%씩 계속 빠짐. 3~4주마다 며칠짜리 반등이 섞임.', next: (t, dt, Q) => step(Q, (t % 25) > 21 ? 0.02 : -0.008) },
+};
+
+// ================= 상태 =================
+let ax = { ...A.PRESETS['처분효과 개미'] }, preset = '처분효과 개미', scen = 'rw';
+let a, Q, t, candles, emo, trades, nextLook, buyT, playing = true, speed = 'normal', pace = 1, hit = false;
+// 강제 상승·하락: 버튼을 누르면 흐름과 상관없이 FORCE_N봉 동안 한 방향으로만 간다 (하루 약 3%, 흔들림은 작게 해서 봉마다 같은 색)
+const FORCE_N = 8, FORCE_MU = 0.03, FORCE_SD = 0.006;
+let force = null; // { dir: +1 | -1, until: 끝나는 날 }
+const forced = (Q) => Math.max(100, Math.round(Q * Math.exp(force.dir * FORCE_MU * DT + FORCE_SD * Math.sqrt(DT) * gauss()) / 10) * 10);
+function forceUI() { $('fUp').setAttribute('aria-pressed', !!force && force.dir > 0); $('fDn').setAttribute('aria-pressed', !!force && force.dir < 0); }
+function startForce(dir) { force = { dir, until: Math.round(t) + FORCE_N }; if (!playing) { playing = true; playUI(); } forceUI(); } // 봉 경계에서 끝나도록 맞춤
+
+function reset() {
+  Q = START; t = 0; a = A.create(ax, Q, 0); candles = []; emo = []; trades = []; buyT = 0;
+  sc = { reg: 0, done: 0 }; nextLook = A.nextGap(a, rand); force = null; forceUI();
+  Mind.reset(); WS.mode = null; FX.tr = null; FX.until = 0; pace = 1; draw();
+}
+function pushTick(prev) {
+  const d = Math.floor(t - 1e-9); let c = candles[candles.length - 1];
+  if (!c || c.d !== d) candles.push({ d, o: prev, h: Math.max(prev, Q), l: Math.min(prev, Q), c: Q });
+  else { c.h = Math.max(c.h, Q); c.l = Math.min(c.l, Q); c.c = Q; }
+}
+function act(o) {
+  if (!o.action) return;
+  if (o.action === 'buy') {
+    const first = a.sh === 0, q = A.fill(a, 1, Q, o.amount, o.kind);
+    if (q > 0) { if (first) buyT = t; trades.push({ t, side: 1, p: Q, q, kind: o.kind }); Mind.event(o.kind); impact(trades.at(-1)); }
+  } else {
+    const C = a.C, q = A.fill(a, -1, Q, o.qty, o.kind);
+    trades.push({ t, side: -1, p: Q, q, kind: o.kind, ret: (Q * (1 - A.K.fee) / C - 1) * 100, held: t - buyT }); Mind.event(o.kind); impact(trades.at(-1));
+  }
+}
+function stepTo(t1) {
+  hit = false;
+  while (t < t1 && !hit) { // 매매가 나면 그 순간에 멈춘다
+    const prev = Q; t += DT;
+    if (force && t > force.until + 1e-9) { force = null; forceUI(); }
+    Q = force ? forced(Q) : SCEN[scen].next(t, DT, Q); pushTick(prev);
+    if (t >= nextLook) {
+      act(A.look(a, Q, t, { crowd: +$('crowd').value }, rand));
+      emo.push([t, a.d.emo || 0, a.sh > 0]);
+      nextLook = t + A.nextGap(a, rand);
+    }
+  }
+  const cut = t - 140;
+  while (candles.length && candles[0].d < cut) candles.shift();
+  while (emo.length && emo[0][0] < cut) emo.shift();
+}
+
+// ================= 연출 =================
+// 매매 순간(얌전하게): 시간이 FX_MS 동안 멈추고, 차트의 매매 지점에 동그라미가 잠깐 뜨고, '지금 마음' 칸에 매매 종류가 작은 딱지로 나온다.
+// 속도: 보유 중에는 느려지고 관망 중에는 빨라진다 (PACE). '움직임 줄이기' 설정이면 딱지가 움직임 없이 나타난다.
+const FX_MS = 500, RING_MS = 1200, BASE = { normal: 1, fast: 6 }, PACE = { hold: 0.6, watch: 2 };
+const FX = { tr: null, at: 0, until: 0 };
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function impact(tr) {
+  const now = performance.now(), kind = tr.side > 0 ? 'buy' : tr.ret > 0 ? 'win' : 'loss';
+  Object.assign(FX, { tr, at: now, until: now + FX_MS, col: css(kind === 'buy' ? '--up' : kind === 'win' ? '--gold' : '--dn') }); hit = true;
+  const st = $('stamp'); st.textContent = tr.kind; st.className = kind;
+  const move = calm.matches ? ['none', 'none'] : ['translateY(4px)', 'none'];
+  st.animate([{ opacity: 0, transform: move[0] }, { opacity: 1, transform: move[1], offset: 0.1 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], { duration: 2000, easing: 'ease-out' });
+}
+
+// ================= 마음 표시 (천천히 바뀌게) =================
+// 개미의 실제 판단은 시세를 볼 때마다 바뀌지만, 화면의 표정·문장은
+//  1) 확률을 시뮬 시간 약 하루로 평균 내고  2) 경계를 확실히 넘어야 단계가 바뀌고 (히스테리시스)
+//  3) 한 번 바뀌면 HOLD_MS 동안 유지한다. 매매 순간의 표정만 바로 뜬다.
+const HOLD_MS = 2500, P_UP = [0.1, 0.5], P_DN = [0.07, 0.4];
+const Mind = {
+  p: 0, e: 0, t: 0, mode: null, lvl: 0, side: 0, ev: null, shown: null, since: 0,
+  reset() { Object.assign(this, { p: 0, e: 0, t: 0, mode: null, lvl: 0, side: 0, ev: null, shown: null, since: 0 }); },
+  event(kind) { this.ev = { kind, t, real: performance.now() }; },
+  // 지금 보여 줘야 할 상태 {head, kind?}
+  target(now) {
+    const d = a.d || {};
+    if (this.ev && (t - this.ev.t < Faces.EVENT_DAYS || now - this.ev.real < HOLD_MS)) return { kind: this.ev.kind };
+    if (!d.mode) return { head: '' };
+    if (d.mode !== this.mode) { this.mode = d.mode; this.p = d.pDay || 0; this.lvl = this.p > P_UP[1] ? 2 : this.p > P_UP[0] ? 1 : 0; this.side = d.y >= 0 ? 1 : -1; }
+    while (this.lvl < 2 && this.p > P_UP[this.lvl]) this.lvl++;
+    while (this.lvl > 0 && this.p < P_DN[this.lvl - 1]) this.lvl--;
+    if (d.mode === 'hold') {
+      if (d.coll < A.K.mc * 1.1) return { head: '반대매매 직전' };
+      if (d.y > 0.5) this.side = 1; else if (d.y < -0.5) this.side = -1;
+      return { head: (this.side < 0 ? ['버티는 중', '흔들리는 중', '팔기 직전'] : ['들고 가는 중', '팔까 고민 중', '익절 직전'])[this.lvl] };
+    }
+    if (d.cool > 0) return { head: '팔고 나서 쉬는 중' };
+    return { head: ['관망 중', '살까 고민 중', '사기 직전'][this.lvl] };
+  },
+  update(now) {
+    const d = a.d || {}, dt = Math.max(0, t - this.t); this.t = t;
+    this.p += ((d.pDay ?? 0) - this.p) * (1 - Math.exp(-dt / 1.0));
+    this.e += ((d.emo ?? 0) - this.e) * (1 - Math.exp(-dt / 0.5));
+    const g = this.target(now), id = g.kind ? 'ev:' + g.kind : 'st:' + g.head;
+    if (this.shown && id === this.shown.id) return;
+    if (this.shown && !g.kind && now - this.since < HOLD_MS) return; // 방금 바뀌었으면 기다린다 (매매 순간은 예외)
+    this.shown = { id, ...g }; this.since = now;
+    Faces.show($('face'), Faces.key(g.kind ? { kind: g.kind, sinceTrade: 0 } : { headline: g.head }));
+    $('say').textContent = g.kind ? (g.kind === '반대매매' ? '방금 반대매매를 당했습니다' : `방금 ${g.kind}했습니다`)
+      : !g.head ? '아직 시세를 안 봤습니다' : g.head === '팔고 나서 쉬는 중' ? '팔고 나서 쉬는 중입니다' : `지금 ${g.head}입니다`;
+  },
+};
+
+// 설명 문장: 점수를 시뮬 시간 약 하루로 평균 내고, 들어올 땐 0.22를 넘어야, 나갈 땐 0.08 밑으로 떨어져야 한다
+const WS = { sm: {}, shown: [], mode: null, t: 0, html: '' };
+function whyUI() {
+  const d = a.d || {};
+  if (d.mode !== WS.mode) { WS.sm = {}; WS.shown = []; WS.mode = d.mode; WS.t = t; }
+  const k = 1 - Math.exp(-Math.max(0, t - WS.t) / 1.0); WS.t = t;
+  const L = d.mode ? A.explain(a, true) : [], by = {};
+  for (const x of L) { by[x.id] = x; const o = WS.sm[x.id]; WS.sm[x.id] = o == null ? x.score : o + (x.score - o) * k; }
+  WS.shown = WS.shown.filter((id) => (WS.sm[id] || 0) >= 0.08 && by[id]);
+  for (const x of [...L].sort((p, q) => WS.sm[q.id] - WS.sm[p.id])) if (WS.shown.length < 3 && !WS.shown.includes(x.id) && WS.sm[x.id] > 0.22) WS.shown.push(x.id);
+  let h = '';
+  for (let i = 0; i < 3; i++) {
+    const w = by[WS.shown[i]];
+    h += w ? `<li><div class="t">${w.text}</div><div class="ax">${w.name} ${Math.round(w.v * 100)}</div></li>`
+      : i === 0 ? '<li><div class="t" style="color:var(--sub)">특별히 두드러진 성격 없이 판단 중</div><div class="ax">&nbsp;</div></li>'
+      : '<li class="ghost" aria-hidden="true"><div class="t">&nbsp;</div><div class="ax">&nbsp;</div></li>';
+  }
+  if (h !== WS.html) { $('why').innerHTML = h; WS.html = h; }
+}
+
+// 힘겨루기 막대: 사고(팔고) 싶은 힘과 그걸 막는 힘. 값은 시뮬 시간 약 반나절로 평균 내서 보여 준다
+const FS = { mode: undefined, v: {}, t: 0 };
+const FORCES = {
+  hold: { title: '팔고 싶은 힘 vs 버티는 힘', rows: [['pain', '최근 하락 충격', '--dn'], ['gainPull', '수익 끌림', '--up'], ['cut', '손절 라인', '--dn'], ['rg', '남과 비교', '--vio'], ['A', '= 팔고 싶음', '--ink', 1], ['B', '버티는 힘', '--brake', 1]] },
+  watch: { title: '사고 싶은 힘 vs 망설이는 힘', rows: [['chase', '오름 따라가기', '--up'], ['vw', '싸 보임', '--up'], ['rg', '남과 비교', '--vio'], ['want', '= 사고 싶음', '--ink', 1], ['B', '망설임', '--brake', 1]] },
+};
+function forcesUI() {
+  const d = a.d || {}, F = FORCES[d.mode], box = $('forces');
+  if (d.mode !== FS.mode) {
+    FS.mode = d.mode; FS.v = {}; FS.t = t;
+    $('forcesT').textContent = F ? F.title : '힘겨루기';
+    box.innerHTML = !F ? '' : F.rows.map(([k, n, c, sum]) => `<div class="fb${sum ? ' sum' : ''}"><span>${n}</span><span class="b"><i id="fb_${k}" style="background:var(${c})"></i></span><span class="n" id="fn_${k}">0</span></div>`).join('') + '<p class="small" id="fnote" style="margin-top:6px"></p>';
+  }
+  if (!F) return;
+  const k = 1 - Math.exp(-Math.max(0, t - FS.t) / 0.5), raw = { ...d, chase: (d.fw || 0) + (d.mw || 0) }; FS.t = t;
+  for (const [key] of F.rows) { const o = FS.v[key], x = raw[key] || 0; FS.v[key] = o == null ? x : o + (x - o) * k; }
+  const mx = Math.max(20, ...F.rows.map(([key]) => FS.v[key]));
+  for (const [key] of F.rows) { $('fb_' + key).style.width = Math.min(100, FS.v[key] / mx * 100) + '%'; const n = String(Math.round(FS.v[key])); if ($('fn_' + key).textContent !== n) $('fn_' + key).textContent = n; }
+  const note = d.mode === 'hold' ? `버티는 힘 = 인내력 ${Math.round(d.E * 100)}% × (문턱 ${d.th.toFixed(0)} + 손실 확정 거부감 ${d.lossBr.toFixed(0)})`
+    : `망설임 = 기본 문턱 ${d.base.toFixed(0)} + 칼날·꼭지 공포 ${(d.knife + d.doubt).toFixed(0)} + 놓친 가격 ${d.anchorBr.toFixed(0)} + 손절 상처 ${d.trauma.toFixed(0)}`;
+  if ($('fnote').textContent !== note) $('fnote').textContent = note;
+}
+
+const setText = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };
+function panel(now) {
+  Mind.update(now);
+  const d = a.d || {}, e = Mind.e;
+  $('needle').style.left = (50 + e * 50) + '%';
+  $('emoV').textContent = d.mode ? (e > 0.02 ? '기쁨 ' + Math.round(e * 100) : e < -0.02 ? '고통 ' + Math.round(-e * 100) : '덤덤') : '';
+  const eq = a.sh * Q + a.cash, p5 = Math.round(Mind.p * 20) * 5;
+  const hold = a.sh > 0, r = hold ? (Q / a.C - 1) * 100 : (eq / a.cap - 1) * 100;
+  setText('pK', hold ? '오늘 팔 확률' : '오늘 살 확률'); setText('pV', d.mode ? `약 ${p5}%` : '–');
+  setText('rK', hold ? '수익률' : '계좌 수익률'); setText('rV', pct(r));
+  $('rV').style.color = r > 0.05 ? 'var(--up)' : r < -0.05 ? 'var(--dn)' : 'var(--ink)';
+  forcesUI(); whyUI();
+  const S = trades.filter((x) => x.side < 0), G = S.filter((x) => x.ret > 0).length;
+  $('stat').textContent = `${Math.floor(t)}일째 · 계좌 ${pct((eq / a.cap - 1) * 100)} · 익절 ${G}번 · 손절 ${S.length - G}번`;
+}
+
+// ================= 그리기 =================
+const PL = 6, PR = 58; // 오른쪽에 가격 눈금
+function prep(c) {
+  const r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1, w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, r.width, r.height);
+  return [g, r.width, r.height];
+}
+// 두 캔버스가 같은 시간축을 쓴다
+function axis(W) {
+  const vis = Math.max(30, Math.min(120, Math.floor((W - PL - PR) / 9))), t0 = Math.max(0, t + 1.5 - vis);
+  return { vis, t0, X: (x) => PL + (x - t0) / vis * (W - PL - PR) };
+}
+function chart() {
+  const [g, W, H] = prep($('pc')), { vis, t0, X } = axis(W), pt = 8, pb = 20;
+  const cs = candles.filter((c) => c.d + 0.5 >= t0);
+  let lo = Q, hi = Q; for (const c of cs) { lo = Math.min(lo, c.l); hi = Math.max(hi, c.h); }
+  if (a.sh > 0) { lo = Math.min(lo, a.C, a.R); hi = Math.max(hi, a.C, a.R); }
+  const pad = (hi - lo) * 0.1 + 60; lo -= pad; hi += pad;
+  const Y = (p) => pt + (hi - p) / (hi - lo) * (H - pt - pb), xr = W - PR;
+  const up = css('--up'), dn = css('--dn'), sub = css('--sub'), ink = css('--ink');
+  g.font = '12px system-ui,sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = css('--line'); g.fillStyle = sub;
+  for (let i = 0; i <= 4; i++) { const p = lo + (hi - lo) * i / 4, y = Math.round(Y(p)) + 0.5; g.beginPath(); g.moveTo(PL, y); g.lineTo(xr, y); g.stroke(); g.fillText(fmt(p), xr + 6, y + 4); }
+  for (let d = Math.ceil(t0 / 10) * 10; d <= t0 + vis; d += 10) if (X(d) > PL + 10 && X(d) < xr - 24) g.fillText(d + '일', X(d) - 10, H - 5);
+  const bw = Math.max(2, (xr - PL) / vis * 0.68);
+  for (const c of cs) {
+    const x = X(c.d + 0.5), col = c.c >= c.o ? up : dn, y0 = Y(Math.max(c.o, c.c)), y1 = Y(Math.min(c.o, c.c));
+    g.strokeStyle = g.fillStyle = col; g.beginPath(); g.moveTo(x, Y(c.h)); g.lineTo(x, Y(c.l)); g.stroke();
+    g.fillRect(x - bw / 2, y0, bw, Math.max(1, y1 - y0));
+  }
+  if (a.sh > 0) {
+    g.setLineDash([2, 4]); g.strokeStyle = sub; g.beginPath(); g.moveTo(PL, Y(a.R)); g.lineTo(xr, Y(a.R)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = sub; g.fillText('기준점', PL + 4, Y(a.R) - 4);
+    g.strokeStyle = g.fillStyle = css('--amber'); g.lineWidth = 1.5; g.beginPath(); g.moveTo(PL, Y(a.C)); g.lineTo(xr, Y(a.C)); g.stroke(); g.lineWidth = 1;
+    g.fillText('평단', PL + 52, Y(a.C) - 4);
+  }
+  for (const tr of trades) {
+    if (tr.t < t0) continue;
+    const x = X(tr.t), y = Y(tr.p); g.fillStyle = tr.side > 0 ? up : dn; g.strokeStyle = css('--card'); g.lineWidth = 1.5; g.beginPath();
+    if (tr.side > 0) { g.moveTo(x, y + 6); g.lineTo(x - 7, y + 18); g.lineTo(x + 7, y + 18); } else { g.moveTo(x, y - 6); g.lineTo(x - 7, y - 18); g.lineTo(x + 7, y - 18); }
+    g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1;
+  }
+  if (FX.tr && FX.tr.t >= t0) {
+    const k = (performance.now() - FX.at) / RING_MS;
+    if (k < 1) { g.save(); g.globalAlpha = Math.min(1, (1 - k) * 2.5); g.strokeStyle = FX.col; g.lineWidth = 2.5; g.beginPath(); g.arc(X(FX.tr.t), Y(FX.tr.p), 14 + 6 * Math.min(1, k * 4), 0, 7); g.stroke(); g.restore(); }
+  }
+  g.fillStyle = ink; g.fillRect(xr + 2, Y(Q) - 9, PR - 4, 18); g.fillStyle = css('--card'); g.font = '600 12px system-ui,sans-serif'; g.fillText(fmt(Q), xr + 6, Y(Q) + 4);
+}
+function moodChart() {
+  const [g, W, H] = prep($('ec')), { t0, X } = axis(W), xr = W - PR, mid = H / 2, Y = (e) => mid - e * (H / 2 - 3);
+  const cl = (x) => Math.max(PL, Math.min(xr, x));
+  g.fillStyle = css('--line');
+  for (let i = 1; i < emo.length; i++) if (emo[i - 1][2] && emo[i][0] > t0) g.fillRect(cl(X(emo[i - 1][0])), 1, cl(X(emo[i][0])) - cl(X(emo[i - 1][0])) + 0.5, H - 2);
+  const up = css('--up'), dn = css('--dn');
+  for (let i = 1; i < emo.length; i++) {
+    const [x0, e0] = emo[i - 1], x1 = emo[i][0]; if (x1 < t0) continue;
+    const xa = cl(X(x0)), xb = cl(X(x1)); g.fillStyle = e0 >= 0 ? up : dn; g.fillRect(xa, e0 >= 0 ? Y(e0) : mid, Math.max(1, xb - xa), Math.abs(Y(e0) - mid));
+  }
+  g.strokeStyle = css('--muted'); g.beginPath(); g.moveTo(PL, mid + 0.5); g.lineTo(xr, mid + 0.5); g.stroke();
+  g.fillStyle = css('--ink'); for (const tr of trades) if (tr.t >= t0) g.fillRect(X(tr.t) - 0.5, 0, 1.5, H);
+  g.font = '11px system-ui,sans-serif'; g.fillStyle = css('--sub'); g.fillText('기쁨', xr + 6, 12); g.fillText('고통', xr + 6, H - 4);
+}
+function draw() { chart(); moodChart(); panel(performance.now()); }
+
+// ================= 조작 =================
+function axesUI() {
+  $('axes').innerHTML = A.AXES.map(([k, n, d]) => `<div class="sl"><label for="ax_${k}"><span>${n}</span><b class="num" id="axv_${k}">${Math.round(ax[k] * 100)}</b></label><input type="range" id="ax_${k}" min="0" max="100" step="1" value="${Math.round(ax[k] * 100)}"><p class="d">${d}</p></div>`).join('');
+  A.AXES.forEach(([k]) => $('ax_' + k).addEventListener('input', (e) => {
+    ax[k] = e.target.value / 100; a.ax[k] = ax[k]; $('axv_' + k).textContent = e.target.value; preset = ''; presetUI();
+    if (k === 'bold') a.lev = 1 + 2 * Math.max(0, Math.min(1, (ax.bold - 0.7) / 0.3));
+  }));
+}
+const TYPES = Object.keys(A.PRESETS).filter((n) => n !== '보통 개미'); // 화면에 내놓는 대표 유형 (보통 개미는 뺌)
+function presetUI() { $('presets').innerHTML = TYPES.map((n) => `<button class="chip" data-p="${n}" aria-pressed="${n === preset}">${n.replace(' 개미', '')}</button>`).join(''); }
+$('presets').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (!b) return; preset = b.dataset.p; ax = { ...A.PRESETS[preset] }; axesUI(); presetUI(); reset(); });
+$('scen').innerHTML = Object.entries(SCEN).map(([k, v]) => `<option value="${k}">${v.n}</option>`).join('');
+$('scen').addEventListener('change', (e) => { scen = e.target.value; $('scenD').textContent = SCEN[scen].d; reset(); });
+$('scenD').textContent = SCEN[scen].d;
+const lab = () => { $('volV').textContent = (+$('vol').value).toFixed(1) + '%'; $('crowdV').textContent = pct(+$('crowd').value); };
+['vol', 'crowd'].forEach((id) => $(id).addEventListener('input', lab)); lab();
+const ICON = { play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>', pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>' };
+const playUI = () => { $('play').innerHTML = playing ? ICON.pause : ICON.play; $('play').setAttribute('aria-label', playing ? '일시정지' : '재생'); };
+$('play').addEventListener('click', () => { playing = !playing; playUI(); }); playUI();
+document.querySelectorAll('[data-sp]').forEach((b) => b.addEventListener('click', () => { speed = b.dataset.sp; document.querySelectorAll('[data-sp]').forEach((x) => x.setAttribute('aria-pressed', x === b)); }));
+$('reset').addEventListener('click', reset);
+$('mktBtn').addEventListener('click', () => { const open = $('mkt').hidden; $('mkt').hidden = !open; $('mktBtn').setAttribute('aria-expanded', open); draw(); });
+$('fUp').addEventListener('click', () => startForce(1));
+$('fDn').addEventListener('click', () => startForce(-1));
+addEventListener('resize', draw);
+
+axesUI(); presetUI(); reset();
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing) {
+    const holding = a.sh > 0;
+    pace += ((holding ? PACE.hold : PACE.watch) - pace) * (1 - Math.exp(-dt / 0.4)); // 속도는 부드럽게 바뀐다
+    if (now >= FX.until) stepTo(t + dt * BASE[speed] * pace);                          // 매매 직후에는 시간이 잠깐 멈춘다
+    const txt = holding ? '보유 중 · 천천히' : '관망 중 · 빠르게'; if ($('pace').textContent !== txt) $('pace').textContent = txt;
+    draw();
+  } else if (now < FX.at + RING_MS + 100) draw(); // 멈춘 상태에서도 매매 지점의 원은 끝까지 퍼지게
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+// 임베딩: 바깥 글의 테마가 바뀌면 따라가고, iframe 높이를 내용에 맞춘다. 바깥 글과 같은 출처일 때만 되고, 아니면 조용히 넘어간다
+if (document.documentElement.classList.contains('embed')) try {
+  const host = parent.document.documentElement, fr = window.frameElement;
+  const theme = () => { const th = host.dataset.theme; if (th === 'dark' || th === 'light') document.documentElement.style.colorScheme = th; draw(); };
+  if (host !== document.documentElement) new MutationObserver(theme).observe(host, { attributes: true, attributeFilter: ['data-theme'] });
+  if (fr) new ResizeObserver(() => { fr.style.height = Math.ceil(document.body.getBoundingClientRect().height) + 'px'; }).observe(document.body);
+} catch (e) {}
+window.sim = { stepTo: (d) => { stepTo(t + d); draw(); }, get state() { return { t, Q, a, candles, trades, shown: Mind.shown, pace, speed, fxUntil: FX.until, force, playing }; } };
+})();
+</script>
+</body>
+</html>

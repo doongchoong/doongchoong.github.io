@@ -6,8 +6,15 @@
     <description>Recent content in Posts on 둥충코딩</description>
     <generator>Hugo</generator>
     <language>ko-kr</language>
-    <lastBuildDate>Wed, 09 Dec 2026 21:42:28 +0900</lastBuildDate>
+    <lastBuildDate>Mon, 14 Dec 2026 23:20:00 +0900</lastBuildDate>
     <atom:link href="https://doongchoong.github.io/posts/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>주식심리시뮬레이션</title>
+      <link>https://doongchoong.github.io/posts/%EC%A3%BC%EC%8B%9D%EC%8B%AC%EB%A6%AC%EC%8B%9C%EB%AE%AC%EB%A0%88%EC%9D%B4%EC%85%98/</link>
+      <pubDate>Mon, 14 Dec 2026 23:20:00 +0900</pubDate>
+      <guid>https://doongchoong.github.io/posts/%EC%A3%BC%EC%8B%9D%EC%8B%AC%EB%A6%AC%EC%8B%9C%EB%AE%AC%EB%A0%88%EC%9D%B4%EC%85%98/</guid>
+      <description>&lt;p&gt;처분효과는 개인이 고통을 회피하려는 심리 때문에&#xA;이익은 빨리 확정하고 손실은 길게 끌고 가는 것을 말한다.&lt;/p&gt;&#xA;&lt;p&gt;여기서 출발해서 개인 투자자, 흔히 말하는 개미의 심리를 수치로 흉내내는 시뮬레이션을 클로드와 만들어 보았다.&#xA;개미 한 명을 만들고, 여럿을 모아 시장까지 만들어 보려 했던 과정을 기록한다.&lt;/p&gt;&#xA;&lt;p&gt;결과물부터 먼저 보면 다음과 같다.&lt;/p&gt;&#xA;&#xA;&lt;style&gt;&#xA;  /* 높이는 시뮬이 내용에 맞춰 스스로 정한다. 아래 값은 그 전까지 잡아 두는 자리 */&#xA;  .ant-frame { display:block; width:100%; height:960px; border:0; margin:0 0 2rem; }&#xA;&lt;/style&gt;&#xA;&lt;iframe class=&#34;ant-frame&#34; src=&#34;https://doongchoong.github.io/static/ant-sim/&#34; title=&#34;주식 하는 클로짱: 개미 심리 시뮬레이션&#34; loading=&#34;lazy&#34;&gt;&lt;/iframe&gt;&#xA;&#xA;&lt;ul&gt;&#xA;&lt;li&gt;유형 세팅의 칩을 누르면 그 성격의 개미로 새로 시작한다.&lt;/li&gt;&#xA;&lt;li&gt;&lt;code&gt;강제 상승&lt;/code&gt;, &lt;code&gt;강제 하락&lt;/code&gt;은 8일 동안 주가를 한쪽으로만 보낸다.&lt;/li&gt;&#xA;&lt;li&gt;&lt;code&gt;성격 직접 조절&lt;/code&gt;을 펼치면 수치를 직접 바꿔볼 수 있다.&lt;/li&gt;&#xA;&lt;/ul&gt;&#xA;&lt;h2 id=&#34;처분효과&#34;&gt;처분효과&lt;/h2&gt;&#xA;&lt;p&gt;처분효과는 조금 오르면 금방 팔아버리고, 물리면 본전이 올 때까지 버틴다는 것인데&#xA;사실 이 설명은 너무 단순하다.&#xA;손실이라고 무조건 길게 가져가는 것이 아니고, 잘 버티던 사람도 어느 순간에는 던진다.&#xA;언제 던지는가를 생각해보면 손실의 크기보다는 &lt;strong&gt;속도&lt;/strong&gt;인 것 같다.&#xA;이미 고통이 쌓여 있는 상태에서 주가가 빠르게 빠지면&#xA;고통이 훨씬 더 크게 가중되는 식이다.&lt;/p&gt;</description>
+    </item>
     <item>
       <title>시스템 품질 지침</title>
       <link>https://doongchoong.github.io/posts/%EC%8B%9C%EC%8A%A4%ED%85%9C-%ED%92%88%EC%A7%88-%EC%A7%80%EC%B9%A8/</link>
