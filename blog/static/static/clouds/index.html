@@ -1,0 +1,1218 @@
+<!doctype html>
+<!-- 원본: ../myart/clouds/volume.html (저장소 밖). 고칠 때는 원본을 고치고 다시 복사한다 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>clouds — 레이마칭 구름 비행</title>
+<style>
+  html,body{margin:0;height:100%;background:#7fa6d2;overflow:hidden;font-family:-apple-system,"Apple SD Gothic Neo",sans-serif}
+  canvas#c{display:block;width:100vw;height:100vh;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+  #ui{position:fixed;left:14px;top:14px;background:rgba(255,255,255,.84);border-radius:12px;padding:10px 14px;font-size:12px;color:#333a40;width:214px;backdrop-filter:blur(6px)}
+  #ui label{display:flex;justify-content:space-between;margin-top:8px}
+  #ui input[type=range]{width:100%;margin:2px 0 0}
+  #ui .row{display:flex;gap:6px;margin-top:9px}
+  #ui button{flex:1;border:0;border-radius:8px;padding:6px 0;background:#5d6f7c;color:#fff;font-size:12px;cursor:pointer}
+  #ui #bFold{display:block;width:100%;margin:0 0 2px;background:transparent;color:#333a40;text-align:left;padding:2px 0;font-weight:600}
+  #ui.folded{width:auto;padding:6px 12px}
+  #ui.folded > :not(#bFold){display:none}
+  #ui .chk{display:flex;align-items:center;gap:6px;margin-top:8px;justify-content:flex-start}
+  #ui .hint{margin-top:9px;color:#6b747b;font-size:11px;line-height:1.45}
+  #ui a{color:#3d6f9e}
+  #msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;padding:30px;text-align:center;white-space:pre-wrap;text-shadow:0 1px 3px rgba(0,0,0,.3);pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui" class="folded">
+  <button id="bFold" title="옵션 접기/펴기">옵션 ▸</button>
+  <label>시간 (한낮 → 노을) <span id="vT"></span></label><input id="sT" type="range" min="0" max="1" step="0.001" value="0.5">
+  <label>속도 <span id="vV"></span></label><input id="sV" type="range" min="0" max="1" step="0.001" value="0.35">
+  <label>구름 양 <span id="vA"></span></label><input id="sA" type="range" min="0.5" max="1.5" step="0.01" value="1">
+  <label>구름 농도 (옅게 ↔ 진하게) <span id="vD"></span></label><input id="sD" type="range" min="0.4" max="2.5" step="0.01" value="1">
+  <label>해상도 (낮을수록 빠름) <span id="vR"></span></label><input id="sR" type="range" min="0.25" max="1" step="0.05" value="0.5">
+  <label class="chk"><input id="cPlane" type="checkbox" checked> 종이비행기 (끄면 조종석 시점)</label>
+  <div class="row"><button id="bSeed">다른 하늘</button><button id="bPause">❚❚ 멈춤</button></div>
+  <div class="hint"><span id="vHow">마우스를 가운데서 옆으로 둔 만큼 돌고, 위아래로 둔 만큼 오르내려요 · 스페이스: 멈춤</span><br><span id="vInfo"></span></div>
+</div>
+<div id="msg">구름 만드는 중…</div>
+
+<script>
+'use strict';
+// ─────────────────────────────────────────────────────────────
+//  레이마칭 구름: 구름을 '밀도가 있는 3D 공간'으로 보고, 화면 픽셀마다 광선을 쏴서
+//  그 안을 조금씩 전진하며 빛이 얼마나 막히고(흡수) 얼마나 들어오는지(산란)를 쌓아 간다.
+//
+//   밀도 = 날씨 지도(어디에 얼마나 높이) × 3D 노이즈(몽글몽글한 모양) − 세부 노이즈(가장자리 깎기)
+//   빛   = 해 쪽으로 짧게 한 번 더 광선을 쏴서 그 사이 구름 두께로 그늘을 계산 (자기 그림자)
+// ─────────────────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', {antialias: false, alpha: false});
+const msg = document.getElementById('msg');
+if (!gl) { msg.style.color = '#222'; msg.textContent = '이 브라우저는 WebGL2 를 지원하지 않아요.'; throw new Error('no webgl2'); }
+
+const FOVY = 55 * Math.PI / 180;
+// 세로로 긴 화면(휴대폰)에서도 좌우가 너무 좁아지지 않게: 가로/세로 비가 MIN_ASPECT 보다 작으면
+//   좌우 시야는 그 비율에서 멈추고, 대신 위아래 시야를 넓힌다.  → [tan(가로 반각), tan(세로 반각)]
+const MIN_ASPECT = 0.9;
+function viewTan() {
+  const ty = Math.tan(FOVY / 2), a = W / H;
+  return a >= MIN_ASPECT ? [ty * a, ty] : [ty * MIN_ASPECT, ty * MIN_ASPECT / a];
+}
+const WSIZE = 8000;        // 날씨 지도 한 장이 덮는 넓이. 이만큼 날면 같은 하늘이 다시 나온다.
+const SHAPE_P = 1000, DETAIL_P = 250;   // 3D 노이즈가 반복되는 길이 (WSIZE 의 약수여야 이음매가 없다)
+const FINE_P1 = 200, FINE_P2 = 50;      // 가까운 구름에만 얹는 잔무늬의 반복 길이 (세부 텍스처를 더 촘촘히 다시 쓴다): 굵은 것 · 잔 것
+const FINE_R = 800;                     // 잔무늬를 곳마다 다르게 하는 지역 노이즈의 반복 길이
+const BASE = -400, HMAX = 960, BASEOFF = 600;
+
+// ───── 난수 · 노이즈 ─────
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const smooth = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+
+// 3D 그래디언트(펄린) 노이즈, 주기 P 칸으로 반복
+function perlin3(P, rand) {
+  const g = new Float32Array(P * P * P * 3);
+  for (let i = 0; i < P * P * P; i++) {
+    let x, y, z, l; do { x = rand() * 2 - 1; y = rand() * 2 - 1; z = rand() * 2 - 1; l = x * x + y * y + z * z; } while (l > 1 || l < 1e-3);
+    l = Math.sqrt(l); g[i * 3] = x / l; g[i * 3 + 1] = y / l; g[i * 3 + 2] = z / l;
+  }
+  const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
+  return (x, y, z) => {   // x,y,z: 칸 단위
+    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    const fx = x - xi, fy = y - yi, fz = z - zi;
+    let out = 0;
+    const u = fade(fx), v = fade(fy), w = fade(fz);
+    for (let c = 0; c < 8; c++) {
+      const dx = c & 1, dy = (c >> 1) & 1, dz = c >> 2;
+      const ix = ((xi + dx) % P + P) % P, iy = ((yi + dy) % P + P) % P, iz = ((zi + dz) % P + P) % P;
+      const k = ((iz * P + iy) * P + ix) * 3;
+      const dot = g[k] * (fx - dx) + g[k + 1] * (fy - dy) + g[k + 2] * (fz - dz);
+      out += dot * (dx ? u : 1 - u) * (dy ? v : 1 - v) * (dz ? w : 1 - w);
+    }
+    return out;
+  };
+}
+// 3D 워리 노이즈 (세포 모양), 한 변 C 칸, 반복. 1 - (가장 가까운 점까지 거리) → 몽글몽글한 공 모양
+function worley3(C, rand) {
+  const pts = new Float32Array(C * C * C * 3);
+  for (let i = 0; i < pts.length; i++) pts[i] = rand();
+  return (x, y, z) => {   // x,y,z: 0..1 (한 타일)
+    const px = x * C, py = y * C, pz = z * C;
+    const cx = Math.floor(px), cy = Math.floor(py), cz = Math.floor(pz);
+    let md = 9;
+    for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const ix = cx + dx, iy = cy + dy, iz = cz + dz;
+      const k = ((((iz % C) + C) % C * C + ((iy % C) + C) % C) * C + ((ix % C) + C) % C) * 3;
+      const ex = ix + pts[k] - px, ey = iy + pts[k + 1] - py, ez = iz + pts[k + 2] - pz;
+      const d = ex * ex + ey * ey + ez * ez;
+      if (d < md) md = d;
+    }
+    return 1 - Math.min(Math.sqrt(md), 1);
+  };
+}
+// 2D 값 노이즈, 양방향 주기 P
+// 반복되는 2D 그래디언트 노이즈 (격자마다 방향만 정해 둔다).
+// 값 노이즈는 격자선 위에서 기울기가 0 이 되어, 여러 겹이 같은 선(x=0 등)에 겹치면 운해에 줄이 생긴다.
+function periodic2(rand, P) {
+  const gx = new Float32Array(P * P), gy = new Float32Array(P * P);
+  for (let i = 0; i < gx.length; i++) { const a = rand() * Math.PI * 2; gx[i] = Math.cos(a); gy[i] = Math.sin(a); }
+  const dg = (X, Y, dx, dy) => { const k = Y * P + X; return gx[k] * dx + gy[k] * dy; };
+  return (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+    const sx = fx * fx * fx * (fx * (fx * 6 - 15) + 10), sy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+    const X0 = ((xi % P) + P) % P, X1 = (X0 + 1) % P, Y0 = ((yi % P) + P) % P, Y1 = (Y0 + 1) % P;
+    const a = dg(X0, Y0, fx, fy), b = dg(X1, Y0, fx - 1, fy), c = dg(X0, Y1, fx, fy - 1), d = dg(X1, Y1, fx - 1, fy - 1);
+    return 0.5 + (a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy);
+  };
+}
+
+// ───── 1. 3D 노이즈 텍스처 ─────
+//  모양(64³): R = 펄린-워리 (펄린의 부드러운 흐름 + 워리의 몽글몽글함), G = 워리 여러 겹
+//  세부(32³): R = 더 촘촘한 워리 여러 겹 → 가장자리를 갉아 작은 뭉게뭉게를 만든다
+// 노이즈 값이 한쪽(예: 0.5~0.8)에 몰려 있으면 덮임 문턱이 모양을 못 깎는다 → 0..1 전체로 펴 준다
+function stretchTo(vals, out, stride, off) {
+  const sample = []; for (let i = 0; i < vals.length; i += 5) sample.push(vals[i]);
+  sample.sort((a, b) => a - b);
+  const lo = sample[Math.floor(sample.length * 0.01)], hi = sample[Math.floor(sample.length * 0.99)];
+  for (let i = 0; i < vals.length; i++) out[i * stride + off] = Math.round(clamp01((vals[i] - lo) / (hi - lo)) * 255);
+}
+function makeShape(S) {
+  const rand = mulberry32(777);
+  const pn = perlin3(4, rand), pn2 = perlin3(8, rand), pn3 = perlin3(16, rand);
+  const w1 = worley3(4, rand), w2 = worley3(8, rand), w3 = worley3(16, rand);
+  const N = S * S * S, R = new Float32Array(N), G = new Float32Array(N);
+  let i = 0;
+  for (let z = 0; z < S; z++) for (let y = 0; y < S; y++) for (let x = 0; x < S; x++, i++) {
+    const u = x / S, v = y / S, w = z / S;
+    const p = pn(u * 4, v * 4, w * 4) * 0.6 + pn2(u * 8, v * 8, w * 8) * 0.28 + pn3(u * 16, v * 16, w * 16) * 0.12;
+    const p01 = clamp01(p * 0.9 + 0.5);
+    const a = w1(u, v, w), b = w2(u, v, w), c = w3(u, v, w);
+    const wf = a * 0.625 + b * 0.25 + c * 0.125;
+    R[i] = (p01 - (wf - 1)) / (2 - wf);                 // 펄린-워리: remap(perlin, worley-1, 1, 0, 1)
+    G[i] = b * 0.625 + c * 0.375;                       // 더 작은 몽글몽글함
+  }
+  const data = new Uint8Array(N * 2);
+  stretchTo(R, data, 2, 0); stretchTo(G, data, 2, 1);
+  return data;
+}
+function makeDetail(S) {
+  const rand = mulberry32(31337);   // 4242 는 점들이 우연히 한 평면에 몰려 운해에 세로줄이 생겼다
+  const w1 = worley3(4, rand), w2 = worley3(8, rand), w3 = worley3(16, rand);
+  const N = S * S * S, D = new Float32Array(N);
+  let i = 0;
+  for (let z = 0; z < S; z++) for (let y = 0; y < S; y++) for (let x = 0; x < S; x++, i++) {
+    const u = x / S, v = y / S, w = z / S;
+    D[i] = w1(u, v, w) * 0.625 + w2(u, v, w) * 0.25 + w3(u, v, w) * 0.125;
+  }
+  const data = new Uint8Array(N);
+  stretchTo(D, data, 1, 0);
+  return data;
+}
+
+// ───── 2. 날씨 지도 (위에서 내려다본 2D 지도) ─────
+//  R = 운해 덮임, G = 뭉게구름 덮임(가운데 1 → 가장자리 0), B = 뭉게구름 두께, A = 뭉게구름 밑면 높이
+//  넓적한 것·보통·높이 솟은 탑을 섞고, 봉우리 여러 개 높이를 제각각으로 둔다.
+const WS = 512;
+function makeWeather(seed) {
+  const rand = mulberry32(seed * 7919 + 101);
+  const sea = new Float32Array(WS * WS);
+  const mk = () => ({cov: new Float32Array(WS * WS), hs: new Float32Array(WS * WS), bs: new Float32Array(WS * WS), ws: new Float32Array(WS * WS)});
+  const G = mk(), Fl = mk();   // G: 운해에서 솟은 구름 · Fl: 떠 있는 구름 (따로 담아야 겹친 자리에서 밑면 높이가 섞이지 않는다)
+  const n1 = periodic2(rand, 6), n2 = periodic2(rand, 12), n3 = periodic2(rand, 24);
+  for (let y = 0; y < WS; y++) for (let x = 0; x < WS; x++) {
+    const u = (x + 0.5) / WS, v = (y + 0.5) / WS;
+    sea[y * WS + x] = 0.55 * n1(u * 6, v * 6) + 0.3 * n2(u * 12 + 0.37, v * 12 + 0.61) + 0.15 * n3(u * 24 + 0.71, v * 24 + 0.29);
+  }
+  // 운해는 빈틈 없이 다 덮는다 (구멍으로 아래가 보이면 높이가 어색해진다).
+  // 노이즈는 두께만 살짝 바꾸는 데 쓴다: 분포의 3.5%~29% 지점 아래는 조금 얇게
+  const srt = Array.from(sea.filter((_, i) => i % 7 === 0)).sort((a, b) => a - b);
+  const qLo = srt[Math.floor(srt.length * 0.035)], qHi = srt[Math.floor(srt.length * 0.29)];
+  for (let k = 0; k < sea.length; k++) sea[k] = 0.8 + 0.2 * smooth(qLo, qHi, sea[k]);
+  // 한 봉우리를 지도에 찍는다: 가운데가 1인 돔 모양 덮임 + 그 자리의 두께·밑면 높이
+  const stamp = (A, wx, wz, R, thick, baseOff) => {
+    const cx = wx / WSIZE * WS, cz = wz / WSIZE * WS, r = R / WSIZE * WS;
+    const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r), z0 = Math.floor(cz - r), z1 = Math.ceil(cz + r);
+    for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) {
+      const d = Math.hypot(ix + 0.5 - cx, iz + 0.5 - cz) / r;
+      if (d >= 1) continue;
+      const f = 1 - d * d;
+      const k = (((iz % WS) + WS) % WS) * WS + (((ix % WS) + WS) % WS);
+      if (f > A.cov[k]) A.cov[k] = f;
+      const wgt = f * f * f;
+      A.hs[k] += thick * wgt; A.bs[k] += baseOff * wgt; A.ws[k] += wgt;
+    }
+  };
+  const nG = periodic2(rand, 5);
+  const TAU = Math.PI * 2, target = 95;
+  for (let made = 0, tries = 0; made < target && tries < 3000; tries++) {
+    let cx = (rand() - 0.5) * WSIZE;
+    const cz = rand() * WSIZE;
+    if (rand() > 0.15 + 0.85 * smooth(0.3, 0.68, nG((cx / WSIZE + 1) * 5, cz / WSIZE * 5))) continue;
+    if (Math.abs(cx) < 350 && rand() < 0.75) cx = Math.sign(cx || 1) * (350 + rand() * 700);   // 비행 길목은 조금 비워 둔다
+    made++;
+    const kind = rand();
+    let H, R;
+    if (kind < 0.4)      { H = 140 + rand() * 140; R = H * (1.2 + rand() * 0.6); }   // 넓적
+    else if (kind < 0.8) { H = 280 + rand() * 220; R = H * (0.75 + rand() * 0.25); } // 보통
+    else                 { H = 500 + rand() * 340; R = H * (0.55 + rand() * 0.2); }  // 높이 솟은 탑 (가늘면 엄지손가락처럼 보인다)
+    const floating = H < 320 && rand() < 0.3;
+    const baseOff = floating ? 160 + rand() * 180 : 0;          // 떠 있는 구름은 대체로 평평한 밑면이 보인다
+    const extra = floating ? 0 : 110;                            // 운해 바닥부터 재는 두께
+    const A = floating ? Fl : G;
+    const nT = Math.min(4, 1 + Math.floor(R / 200 + rand() * 1.5));
+    const ea = rand() * TAU, ec = Math.cos(ea), es = Math.sin(ea), elong = 0.4 + rand() * 0.5;
+    for (let t = 0; t < nT; t++) {
+      const u = t === 0 ? (rand() - 0.5) * 0.3 : rand() * 2 - 1, v = t === 0 ? 0 : (rand() * 2 - 1) * elong;
+      const bx = cx + (ec * u - es * v) * R * 0.7, bz = cz + (es * u + ec * v) * R * 0.7;
+      const Ht = t === 0 ? H : H * (0.4 + rand() * 0.45) * (1 - 0.3 * Math.abs(u));
+      const Rt = R * (t === 0 ? 1 : 0.55 + rand() * 0.3);
+      stamp(A, bx, bz, Rt, (Ht + extra) / HMAX, baseOff / BASEOFF);
+    }
+  }
+  // 지도 두 장: g = (운해 두께, 솟은 구름 덮임, 높이, -) · f = (떠 있는 구름 덮임, 높이, 밑면 높이, -)
+  const g = new Uint8Array(WS * WS * 4), f = new Uint8Array(WS * WS * 4);
+  for (let k = 0; k < WS * WS; k++) {
+    g[k * 4] = Math.round(sea[k] * 255);
+    g[k * 4 + 1] = Math.round(G.cov[k] * 255);
+    g[k * 4 + 2] = Math.round(clamp01(G.ws[k] > 0 ? G.hs[k] / G.ws[k] : 0) * 255);
+    f[k * 4] = Math.round(Fl.cov[k] * 255);
+    f[k * 4 + 1] = Math.round(clamp01(Fl.ws[k] > 0 ? Fl.hs[k] / Fl.ws[k] : 0) * 255);
+    f[k * 4 + 2] = Math.round(clamp01(Fl.ws[k] > 0 ? Fl.bs[k] / Fl.ws[k] : 0) * 255);
+  }
+  return {g, f};
+}
+
+// ───── 3. 셰이더 ─────
+const SKY_GLSL = `
+uniform vec3 uSun, uZenith, uHorizon, uHorizonSun, uHaze, uSunCol;
+vec3 sky(vec3 d, float glow) {
+  float mu = dot(d, uSun);
+  float sunSide = pow(max(mu * 0.5 + 0.5, 0.0), 3.0);
+  vec3 hor = mix(uHorizon, uHorizonSun, sunSide);
+  vec3 col;
+  if (d.y >= 0.0) col = mix(uZenith, hor, pow(1.0 - d.y, 4.0));
+  else            col = mix(uHaze, hor, pow(1.0 + d.y, 7.0));
+  float m = max(mu, 0.0);
+  col += uSunCol * (pow(m, 10.0) * 0.20 + pow(m, 120.0) * 0.35) * glow;
+  return col;
+}`;
+
+// 거리를 0..1 로 접어 8비트 한 칸에 담는다 (로그 눈금이라 가까운 곳이 촘촘)
+const DEPTH_GLSL = `
+const float NEAR_D = 30.0, FAR = 20000.0;
+float encDepth(float d) { return clamp(log(max(d, NEAR_D) / NEAR_D) / log(FAR / NEAR_D), 0.0, 1.0); }
+float decDepth(float a) { return NEAR_D * exp(a * log(FAR / NEAR_D)); }`;
+
+const FS_VS = `#version 300 es
+out vec2 vNdc;
+void main() {
+  vec2 p = vec2((gl_VertexID & 1) * 4 - 1, (gl_VertexID >> 1) * 4 - 1);
+  vNdc = p; gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+const MARCH_FS = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+in vec2 vNdc;
+out vec4 o;
+uniform mat3 uInvView;
+uniform vec2 uTan;
+uniform vec3 uCam;
+uniform sampler2D uWeather, uWeatherF;
+uniform sampler3D uShape, uDetail;
+uniform float uCover, uSigma, uFogDist, uTime, uSunI;
+uniform vec3 uAmbTop, uAmbBot;
+uniform vec2 uLean;
+uniform float uFrame;
+uniform vec4 uLight;   // x: 앞 산란 뾰족함, y: 여러 번 산란 세기, z: 파우더 세기, w: 밝은 곳 누르기
+${SKY_GLSL}
+${DEPTH_GLSL}
+const float BASE = ${BASE.toFixed(1)}, TOPY = 600.0, HMAX = ${HMAX.toFixed(1)}, BASEOFF = ${BASEOFF.toFixed(1)}, SEA_T = 210.0, WSIZE = ${WSIZE.toFixed(1)};
+// 밀도 함수에 건네는 손잡이 (걷는 쪽에서 매번 정해 준다)
+//   gFine: 가까운 구름 잔무늬 세기 (0 = 끔, 먼 곳·그늘 계산), gDet: 세부 갉기 세기
+float gFine = 0.0, gDet = 1.0;
+
+float remap(float v, float lo, float hi, float a, float b) { return a + (v - lo) * (b - a) / (hi - lo); }
+
+struct Wx { vec4 g; vec4 f; };   // g: 운해 두께·솟은 구름 덮임·높이 / f: 떠 있는 구름 덮임·높이·밑면 높이
+Wx weather(vec3 p) {
+  vec2 q = (p.xz - uLean * (p.y - BASE)) / WSIZE;      // 바람에 위쪽이 밀려 살짝 기운다
+  return Wx(textureLod(uWeather, q, 0.0), textureLod(uWeatherF, q, 0.0));
+}
+// 이 자리에 구름이 있을 수나 있는지 (빈 하늘 건너뛰기용, 3D 노이즈 없이 싸게)
+float roughCov(Wx w, float y) {
+  float y0 = y - BASE;
+  float sea = y0 < SEA_T * 1.35 ? w.g.r : 0.0;
+  float tow = y0 < max(w.g.b * HMAX, 60.0) ? w.g.g : 0.0;
+  float tb = w.f.b * BASEOFF;
+  float fl = (y0 > tb - 80.0 && y0 < tb + max(w.f.g * HMAX, 60.0)) ? w.f.r : 0.0;   // 밑면이 너울져 tb 아래로 내려오는 만큼 넉넉히
+  return max(sea, max(tow, fl)) * uCover;
+}
+// 뭉게구름 한 겹: 위로 갈수록 덮임도 줄고 노이즈도 깎여 둥글고 울퉁불퉁한 머리.
+//   떠 있는 구름(fl=1)의 밑면은 대체로 평평하되 자로 그은 듯하면 가짜 같다 →
+//   · 큰 덩어리 노이즈로 밑면 높이를 너울지게 하고
+//   · 가장자리로 갈수록 밑면을 들어 올려 둥글게 말아 올린다 (안 그러면 모자 챙처럼 얇고 평평한 판이 삐져나온다)
+//   · 밑에서 45 만큼에 걸쳐 서서히 짙어지게 해서, 그 사이는 몽글몽글함 노이즈가 문턱을 넘는 곳만 남아 들쭉날쭉
+float tower(float y0, float n, float sr, float cov, float ht, float tb, float fl, out float hf) {
+  float Ht = max(ht * HMAX, 60.0);
+  float Hl = Ht * (0.25 + 0.75 * pow(cov, 0.4));            // 가장자리로 갈수록 낮게: 반구에 가까운 둥근 돔 (뾰족한 산 모양 방지)
+  float top = tb + Hl;                                       // 머리 높이 (밑면을 바꿔도 그대로)
+  tb += fl * ((sr - 0.5) * 110.0 + (n - 0.5) * 40.0 + pow(1.0 - cov, 1.5) * Hl * 0.6);
+  hf = (y0 - tb) / max(top - tb, 1.0);
+  float gT = smoothstep(0.0, mix(0.035 * Hl, 45.0, fl), y0 - tb) * (1.0 - smoothstep(0.6, 1.0, hf));
+  float cT = clamp(cov * uCover * (1.0 - 0.3 * clamp(hf, 0.0, 1.0)), 0.0, 1.0);
+  return clamp(remap(n * gT, 1.0 - cT, 1.0, 0.0, 1.0) * 1.5, 0.0, 1.0);
+}
+// 밀도: 노이즈에 '높이에 따라 줄어드는 값'을 곱한 뒤 덮임 문턱을 넘는 부분만 남긴다.
+//   → 꼭대기와 가장자리는 노이즈 봉우리만 살아남아 콜리플라워처럼 울퉁불퉁해진다 (매끈한 돔이 안 생김)
+float density(vec3 p, Wx w, bool detail, out float hfrac) {
+  float y0 = p.y - BASE;
+  // 크게 굽이치는 노이즈 (같은 텍스처를 축을 바꿔 2000 단위로 크게): 알갱이 위치를 비틀고,
+  // 곳마다 알갱이 크기와 운해 두께를 바꾼다 → 같은 크기 공이 줄지어 선 달걀판 느낌을 없앤다
+  vec2 L = textureLod(uShape, p.zyx / 2000.0 + vec3(0.37, 0.11 + uTime * 0.0008, 0.73), 0.0).rg;
+  // 뭉게구름 자리는 비틀지 않는다 (비틀면 탑이 엿가락처럼 늘어난 줄무늬가 된다)
+  vec3 q = p + vec3(L.r - 0.5, 0.0, L.g - 0.5) * 300.0 * (1.0 - smoothstep(0.0, 0.35, max(w.g.g, w.f.r)));
+  vec2 s = textureLod(uShape, q / ${SHAPE_P.toFixed(1)} + vec3(uTime * 0.003, 0.0, 0.0), 0.0).rg;
+  float n = s.r * 0.45 + s.g * 0.55;                         // 큰 덩어리 + 작은 몽글몽글함
+  // 운해: 두께가 곳마다 달라 윗면이 너울지고, 가장자리(빈 하늘 쪽)로 갈수록 얇아진다
+  float seaH = SEA_T * (0.6 + 0.4 * w.g.r) * (0.65 + 0.7 * L.r);
+  float hs = y0 / seaH;
+  float gS = smoothstep(0.0, 0.35, hs + (s.r - 0.5) * 0.6) * (1.0 - smoothstep(0.4, 1.0, hs));   // 밑은 들쭉날쭉 흐리게, 위는 몽글몽글
+  // 어떤 곳은 담요처럼 이어지고, 어떤 곳은 알갱이로 흩어진다. 운해는 늘 다 덮으니 '구름 양'은 조금만 탄다
+  float cS = clamp(w.g.r * (0.75 + 0.25 * uCover) * (0.8 + 0.4 * L.g), 0.0, 1.0);
+  float big = smoothstep(0.3, 0.75, L.g);                    // 이 지역은 알갱이가 큼직하게
+  // 어디서나 큰 굽이를 어느 정도 섞어, 작은 알갱이들이 무리 지어 오르내리게 한다
+  float nS = mix(s.r * 0.65 + s.g * 0.35, L.r * 0.6 + L.g * 0.4 + (s.r - 0.5) * 0.25, 0.3 + 0.45 * big);
+  float bS = clamp(remap(nS * gS, 1.0 - cS, 1.0, 0.0, 1.0), 0.0, 1.0);
+  // 뭉게구름: 운해에서 솟은 것과 떠 있는 것을 따로 만들어 겹치면 둘 다 남긴다
+  //   (한 지도에 섞으면 겹친 자리 밑면 높이가 평균이 돼서 솟은 구름 아랫도리가 선반처럼 잘렸다)
+  float hfG, hfF = 0.0;
+  float bG = tower(y0, n, s.r, w.g.g, w.g.b, 0.0, 0.0, hfG);
+  float bF = w.f.r > 0.0 ? tower(y0, n, s.r, w.f.r, w.f.g, w.f.b * BASEOFF, 1.0, hfF) : 0.0;
+  float bT = max(bG, bF), hf = bF > bG ? hfF : hfG;
+  float b = max(bS, bT);
+  hfrac = bT > bS ? clamp(hf, 0.0, 1.0) : clamp(hs, 0.0, 1.0);
+  if (detail && b > 0.0) {
+    float dn = textureLod(uDetail, p / ${DETAIL_P.toFixed(1)} + vec3(uTime * 0.008, -uTime * 0.005, 0.0), 0.0).r;
+    float m = mix(dn, 1.0 - dn, clamp(hfrac * 4.0, 0.0, 1.0));   // 밑은 실처럼, 위는 몽글몽글하게
+    float amt = 0.4;
+    if (bS >= bT) {
+      // 운해: 같은 크기 세포가 깔리면 달걀판이 된다 → 두 배 큰 알갱이를 지역마다 섞고,
+      // 두꺼운 곳은 울퉁불퉁하게, 얇은 곳은 담요처럼 매끈하게
+      float dn2 = textureLod(uDetail, p.zxy / ${(DETAIL_P * 2).toFixed(1)} + vec3(0.5, uTime * 0.006, 0.25), 0.0).r;
+      float m2 = mix(dn2, 1.0 - dn2, clamp(hfrac * 4.0, 0.0, 1.0));
+      m = mix(m, m2, smoothstep(0.25, 0.7, L.g));
+      amt = 0.4 * mix(0.3, 1.15, smoothstep(0.2, 0.75, L.r));
+    }
+    b = clamp(remap(b, m * amt * gDet, 1.0, 0.0, 1.0), 0.0, 1.0);
+  }
+  // 가까운 구름의 잔무늬: 위 노이즈들은 한 칸이 8~16 단위라, 바로 앞 구름은 초점 나간 솜뭉치처럼 뭉개져 보였다
+  //   (계산 해상도를 올려도 똑같다 — 화면이 아니라 무늬 자체가 굵어서다).
+  //   가까울 때만 더 촘촘한 무늬로 가장자리를 한 번 더 갉고, 옅은 테두리 구간을 좁혀 윤곽을 또렷하게 한다.
+  //   멀리서는 어차피 한 픽셀보다 작아 안 보이므로 생략 → 먼 구름 모습은 그대로
+  float mf = 0.5;
+  if (gFine > 0.0 && (b > 0.0 || hs < 0.8)) {
+    // 같은 크기 알갱이를 고르게 깔면 또 달걀판(팝콘 무늬)이 된다 — 큰 덩어리 때와 같은 문제 → 지역 노이즈로
+    //   무늬 자리를 비틀고, 곳마다 굵은 것·잔 것 비율과 갉는 세기를 바꾼다: 매끈한 데도 오돌토돌한 데도 있게
+    vec2 R = textureLod(uShape, p.yxz / ${FINE_R.toFixed(1)} + vec3(0.21, 0.63, 0.87), 0.0).rg;
+    vec3 fp = p + vec3(R.r - 0.5, s.g - 0.5, R.g - 0.5) * 30.0;   // 더 세게 비틀면(60) 주름진 천처럼 줄이 간다
+    float f1 = textureLod(uDetail, fp.yzx / ${FINE_P1.toFixed(1)} + vec3(0.3, 0.7, uTime * 0.012), 0.0).r;
+    float f2 = textureLod(uDetail, fp.zxy / ${FINE_P2.toFixed(1)} + vec3(uTime * 0.02, 0.1, 0.6), 0.0).r;
+    mf = mix(f1, f2, mix(0.05, 0.65, smoothstep(0.32, 0.68, R.g)));
+    if (b > 0.0) {
+      float me = mix(mf, 1.0 - mf, clamp(hfrac * 4.0, 0.0, 1.0));
+      float amtF = 0.28 * mix(0.1, 1.3, smoothstep(0.32, 0.68, R.r));
+      b = clamp(remap(b, me * amtF * gFine, 1.0, 0.0, 1.0), 0.0, 1.0);
+      b = min(b * (1.0 + 1.3 * gFine), 1.0);               // 테두리의 옅은 구간을 좁힌다 (너무 올리면 솜공처럼 매끈해진다)
+    }
+  }
+  // 운해 속심: 겉은 노이즈로 몽글몽글해도, 가운데 높이엔 늘 짙은 층이 있어 아래가 뚫려 보이지 않게
+  // (속심 윗면도 노이즈로 오르내려서, 겉이 깎인 곳에 드러나도 평평한 판으로 안 보인다)
+  float core = 0.7 * smoothstep(0.05, 0.15, hs) * (1.0 - smoothstep(0.38, 0.55, hs + (nS - 0.5) * 0.4 + (mf - 0.5) * 0.3 * gFine));
+  if (core > b) { b = core; hfrac = clamp(hs, 0.0, 1.0); }
+  return b;
+}
+
+float hg(float mu, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * mu, 1.5); }
+float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+
+void main() {
+  vec3 rd = normalize(uInvView * vec3(vNdc * uTan, -1.0));
+  vec3 ro = uCam;
+  // 구름이 있을 수 있는 높이 구간 [BASE, TOPY] 안에서만 걷는다
+  float t0 = 0.0, t1 = 7000.0;
+  if (rd.y > 1e-4)       { t1 = min(t1, (TOPY - ro.y) / rd.y); if (ro.y < BASE) t0 = (BASE - ro.y) / rd.y; }
+  else if (rd.y < -1e-4) { t1 = min(t1, (BASE - ro.y) / rd.y); if (ro.y > TOPY) t0 = (TOPY - ro.y) / rd.y; }
+
+  float mu = dot(rd, uSun);
+  // 빛이 앞쪽으로 잘 산란 (역광 은빛 테두리) + 조금은 뒤로
+  float ph0 = mix(hg(mu, uLight.x), hg(mu, -0.25), 0.3);
+  float ph1 = mix(hg(mu, 0.3), hg(mu, -0.12), 0.3);
+  vec3 skyFog = sky(rd, 0.25);
+
+  vec3 col = vec3(0.0);
+  float T = 1.0, dSum = 0.0, wSum = 0.0;
+  // 시작점을 픽셀마다·프레임마다 조금씩 흔들어 계단 무늬를 없앤다 (고정하면 격자 무늬가 보인다)
+  float t = t0 + hash12(gl_FragCoord.xy + uFrame * 17.31) * (5.0 + t0 * 0.011);
+  for (int i = 0; i < 220; i++) {
+    if (t > t1 || T < 0.015) break;
+    vec3 p = ro + rd * t;
+    float dt = 5.0 + t * 0.011;
+    Wx w = weather(p);
+    if (roughCov(w, p.y) < 0.005) { t += dt * 2.5; continue; }   // 구름 없는 곳은 성큼성큼
+    float hfrac;
+    float fine = 1.0 - smoothstep(700.0, 2000.0, t);            // 잔무늬는 가까운 곳만 (700 까지 전부, 2000 에서 0)
+    gFine = fine; gDet = 1.0;
+    float d = density(p, w, t < 3500.0, hfrac);
+    if (d > 0.001) {
+      // 해 쪽으로 짧은 광선: 그 사이 구름이 두꺼울수록 그늘
+      float od = 0.0, ls = 14.0;
+      vec3 lp = p;
+      int nl = t < 2500.0 ? 6 : 3;
+      for (int j = 0; j < 6; j++) {
+        if (j >= nl) break;
+        lp += uSun * ls;
+        Wx w2 = weather(lp);
+        float h2;
+        // 가까운 구름은 해 쪽 첫 걸음만 잔무늬까지 본다 → 작은 몽우리에도 그늘이 져서 입체감이 산다
+        bool ld = j == 0 && fine > 0.0;
+        gFine = ld ? fine : 0.0; gDet = fine;
+        if (roughCov(w2, lp.y) > 0.005) od += density(lp, w2, ld, h2) * ls;
+        ls *= 1.7;
+      }
+      od *= uSigma;
+      // 여러 번 산란하는 빛을 흉내: 흡수를 약하게 한 겹을 더해 속이 너무 시커멓지 않게
+      float E = exp(-od) * ph0 + uLight.y * exp(-od * 0.3) * ph1;
+      // 파우더 효과: 구름 가장자리 바로 안쪽은 빛이 덜 쌓여 살짝 어둡다 (해를 등질 때 뚜렷)
+      E *= mix(1.0, 1.0 - exp(-od * 2.0 - d * 4.0), (0.45 * (1.0 - mu) * 0.5 + 0.15) * uLight.z);
+      vec3 amb = mix(uAmbBot, uAmbTop, smoothstep(0.0, 1.0, hfrac)) * (0.42 + 0.4 * exp(-od * 0.2));
+      vec3 S = uSunCol * uSunI * E + amb;
+      float sig = d * uSigma;
+      float Ts = exp(-sig * dt);
+      float fog = 1.0 - exp(-t / uFogDist);
+      col += T * mix(S, skyFog, fog) * (1.0 - Ts);
+      dSum += T * (1.0 - Ts) * t; wSum += T * (1.0 - Ts);
+      T *= Ts;
+    }
+    t += dt;
+  }
+  vec3 bg = sky(rd, 1.0) + uSunCol * smoothstep(0.99935, 0.99965, mu) * 2.0;
+  // 알파 칸에는 '이 픽셀이 대략 얼마나 먼지'를 적어 둔다 (다음 프레임이 이 픽셀을 다시 찾을 때 쓴다)
+  float depth = wSum > 0.02 ? dSum / wSum : FAR;
+  // 밝은 곳을 그냥 1에서 잘라내면 빨강·초록이 같이 잘려 크림색 번들거림(반사된 듯한 느낌)이 된다.
+  // 구름 빛만 따로, 가장 밝은 채널 기준으로 부드럽게 눌러 색과 명암 차이를 지킨다 (한낮 쪽에서만 씀).
+  // 하늘은 건드리지 않는다. w = 0 이면 원래 계산 그대로
+  if (uLight.w > 0.0 && T < 0.999) {
+    float a = 1.0 - T;
+    vec3 cc = col / a;                                   // 구름 자체의 색 (투명도를 걷어 낸)
+    float m = max(max(cc.r, cc.g), cc.b), k = 1.0 - 0.3 * uLight.w;
+    if (m > k) {
+      float m2 = k + (m - k) / (1.0 + (m - k) / (1.0 - k));
+      cc = mix(cc * (m2 / m), vec3(m2), 0.35 * smoothstep(1.0, 8.0, m));   // 아주 밝으면(해 근처) 조금 하얗게
+    }
+    col = cc * a;
+  }
+  o = vec4(min(col + T * min(bg, vec3(1.0)), vec3(1.0)), encDepth(depth));
+}`;
+
+// 지난 프레임들과 섞기: 이 픽셀이 지난 프레임에서는 화면 어디였는지 되짚어 그 색을 가져와 섞는다.
+// 매 프레임 시작점을 다르게 흔들었으니, 섞을수록 지글거림이 사라지고 매끈해진다.
+const RESOLVE_FS = `#version 300 es
+precision highp float;
+in vec2 vNdc;
+out vec4 o;
+uniform sampler2D uCur, uHist;
+uniform mat3 uInvView, uPrevInvView;
+uniform vec2 uTan, uTexel;
+uniform vec3 uCamDelta;
+uniform float uValid, uBlend;
+${DEPTH_GLSL}
+// 지난 프레임을 가져올 때 이웃 4칸을 그냥 평균(쌍선형)하면, 날면서 매 프레임 조금씩 뭉개져 잔무늬가 사라진다.
+// 16칸을 캣멀-롬 곡선으로 읽으면 또렷함이 남는다 (쌍선형 9번으로 16칸을 읽는 흔한 방법)
+vec3 histCR(vec2 uv) {
+  vec2 sp = uv / uTexel, tc = floor(sp - 0.5) + 0.5, f = sp - tc;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+  vec2 w12 = w1 + w2;
+  vec2 t0 = (tc - 1.0) * uTexel, t3 = (tc + 2.0) * uTexel, t12 = (tc + w2 / w12) * uTexel;
+  vec3 r = texture(uHist, vec2(t0.x, t0.y)).rgb * (w0.x * w0.y) + texture(uHist, vec2(t12.x, t0.y)).rgb * (w12.x * w0.y) + texture(uHist, vec2(t3.x, t0.y)).rgb * (w3.x * w0.y)
+         + texture(uHist, vec2(t0.x, t12.y)).rgb * (w0.x * w12.y) + texture(uHist, vec2(t12.x, t12.y)).rgb * (w12.x * w12.y) + texture(uHist, vec2(t3.x, t12.y)).rgb * (w3.x * w12.y)
+         + texture(uHist, vec2(t0.x, t3.y)).rgb * (w0.x * w3.y) + texture(uHist, vec2(t12.x, t3.y)).rgb * (w12.x * w3.y) + texture(uHist, vec2(t3.x, t3.y)).rgb * (w3.x * w3.y);
+  return max(r, vec3(0.0));
+}
+void main() {
+  vec2 uv = vNdc * 0.5 + 0.5;
+  vec4 c = texture(uCur, uv);
+  // 주변 3×3 색 범위: 지난 색이 이 범위를 벗어나면 잘라낸다 (잔상 방지)
+  vec3 lo = c.rgb, hi = c.rgb;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec3 n = texture(uCur, uv + vec2(x, y) * uTexel).rgb; lo = min(lo, n); hi = max(hi, n);
+  }
+  vec3 res = c.rgb;
+  if (uValid > 0.5) {
+    vec3 rd = normalize(uInvView * vec3(vNdc * uTan, -1.0));
+    vec3 pw = rd * decDepth(c.a) + uCamDelta;              // 지난 카메라에서 본 그 점의 위치
+    vec3 pc = transpose(uPrevInvView) * pw;
+    if (pc.z < -1.0) {
+      vec2 puv = (pc.xy / -pc.z) / uTan * 0.5 + 0.5;
+      if (all(greaterThan(puv, vec2(0.0))) && all(lessThan(puv, vec2(1.0)))) {
+        vec3 h = clamp(histCR(puv), lo - 0.02, hi + 0.02);
+        res = mix(h, c.rgb, uBlend);
+      }
+    }
+  }
+  o = vec4(res, 1.0);
+}`;
+
+const BLIT_FS = `#version 300 es
+precision highp float;
+in vec2 vNdc;
+out vec4 o;
+uniform sampler2D uImg;
+void main() {
+  vec3 c = texture(uImg, vNdc * 0.5 + 0.5).rgb;
+  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  o = vec4(c + (n - 0.5) / 255.0, 1.0);
+}`;
+
+function compile(vs, fs) {
+  const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const p = gl.createProgram();
+  gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name; u[name] = gl.getUniformLocation(p, name); }
+  return {p, u};
+}
+
+// ───── 4. 시간대 팔레트 ─────
+const KEYS = [
+  {elev: 58, az: 2.5, zen: [0.20, 0.42, 0.78], hor: [0.70, 0.82, 0.94], horS: [0.82, 0.89, 0.97], haze: [0.56, 0.67, 0.81], sun: [0.80, 0.78, 0.74], ambT: [0.52, 0.62, 0.76], ambB: [0.36, 0.43, 0.56], fog: 2700, sunI: 1.55},
+  {elev: 20, az: 1.3, zen: [0.24, 0.40, 0.70], hor: [0.78, 0.79, 0.83], horS: [1.00, 0.86, 0.64], haze: [0.55, 0.57, 0.67], sun: [0.95, 0.76, 0.52], ambT: [0.48, 0.52, 0.65], ambB: [0.31, 0.33, 0.45], fog: 2700, sunI: 1.55},
+  {elev: 6, az: 0.35, zen: [0.16, 0.22, 0.45], hor: [0.66, 0.55, 0.64], horS: [1.00, 0.62, 0.34], haze: [0.34, 0.31, 0.44], sun: [1.00, 0.56, 0.28], ambT: [0.38, 0.38, 0.56], ambB: [0.21, 0.21, 0.34], fog: 2900, sunI: 1.7},
+];
+// 빛 계산 손잡이 (가운데 구간 값 = 원래 셰이더에 박혀 있던 값)
+//   g0: 앞으로 튀는 빛의 뾰족함, ms: 여러 번 튀는 빛의 세기, pw: 파우더(가장자리 그늘) 세기,
+//   sh: 밝은 곳을 부드럽게 눌러 색을 지키는 정도(0 = 그냥 잘라냄)
+const LIGHT0 = {g0: 0.6, ms: 0.3, pw: 1.0, sh: 0.0};
+// 슬라이더 1/3 부터 노을까지는 원래 계산 그대로 ("진짜 사진 같다" + 노을은 원래 것이 더 낫다고 함).
+// 한낮 쪽(0 ~ 1/3)만 따로 손본다
+const LOCK_A = 1 / 3;
+// 한낮: 해가 등 뒤 머리 위(58°)에 있으면 앞에서 비추는 빛이라 명암이 없어 납작했다 → 42°, 오른쪽 옆에서.
+//       햇빛은 더 희고 세게, 그늘(주변광)은 조금 어둡게 해서 하얀 구름에 입체감을 준다
+const NOON = {elev: 42, az: 1.8, zen: [0.20, 0.42, 0.78], hor: [0.70, 0.82, 0.94], horS: [0.82, 0.89, 0.97], haze: [0.60, 0.68, 0.80], sun: [1.00, 0.98, 0.95], ambT: [0.46, 0.55, 0.70], ambB: [0.28, 0.33, 0.44], fog: 2700, sunI: 1.85,
+  g0: 0.6, ms: 0.22, pw: 1.3, sh: 0.5};
+function mixKeys(A, B, f) {
+  const P = {};
+  for (const k in A) P[k] = typeof A[k] === 'number' ? A[k] + (B[k] - A[k]) * f : A[k].map((v, i) => v + (B[k][i] - v) * f);
+  return P;
+}
+function paletteMid(t) {   // 원래 팔레트 (세 열쇠 사이를 부드럽게)
+  const s = t * 2, i = Math.min(Math.floor(s), 1), f = smooth(0, 1, s - i);
+  return {...mixKeys(KEYS[i], KEYS[i + 1], f), ...LIGHT0};
+}
+function palette(t) {
+  let P;
+  if (t < LOCK_A) P = mixKeys(NOON, paletteMid(LOCK_A), smooth(0, 1, t / LOCK_A));
+  else P = paletteMid(t);
+  const e = P.elev * Math.PI / 180;
+  P.sunDir = [Math.sin(P.az) * Math.cos(e), Math.sin(e), -Math.cos(P.az) * Math.cos(e)];
+  return P;
+}
+
+// ───── 5. GPU 자원 ─────
+let marchProg, blitProg, resolveProg, texWeather, texWeatherF, texShape, texDetail, fbo = null, fboTex = null, fboW = 0, fboH = 0;
+const hist = [{}, {}];          // 지난 프레임 결과를 번갈아 담는 두 장
+let histI = 0, histValid = false, prevInvView = null, prevCam = null;
+const floatOK = !!gl.getExtension('EXT_color_buffer_float');   // 되면 16비트 실수로 쌓아 미세한 색 차이도 남긴다
+const vao = gl.createVertexArray();
+function tex3D(data, S, fmt, ifmt) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_3D, t);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage3D(gl.TEXTURE_3D, 0, ifmt, S, S, S, 0, fmt, gl.UNSIGNED_BYTE, data);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, w, gl.REPEAT);
+  return t;
+}
+function uploadWeather(seed) {
+  const {g, f} = makeWeather(seed);
+  if (!texWeather) { texWeather = gl.createTexture(); texWeatherF = gl.createTexture(); }
+  for (const [t, data] of [[texWeather, g], [texWeatherF, f]]) {
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, WS, WS, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  }
+}
+function ensureFbo(w, h) {
+  if (fbo && fboW === w && fboH === h) return;
+  if (!fbo) { fbo = gl.createFramebuffer(); fboTex = gl.createTexture(); }
+  gl.bindTexture(gl.TEXTURE_2D, fboTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+  for (const hb of hist) {
+    if (!hb.fbo) { hb.fbo = gl.createFramebuffer(); hb.tex = gl.createTexture(); }
+    gl.bindTexture(gl.TEXTURE_2D, hb.tex);
+    if (floatOK) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, hb.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, hb.tex, 0);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  fboW = w; fboH = h; histValid = false;
+}
+
+// ───── 6. 카메라 · 입력 ─────
+const ui = {
+  t: document.getElementById('sT'), v: document.getElementById('sV'), a: document.getElementById('sA'),
+  d: document.getElementById('sD'), r: document.getElementById('sR'),
+};
+let seed = 1, paused = false;
+let camZ = 0, camX = 0, camY = 0, roll = 0, yaw = 0, pitch = -0.07, simT = 0;
+let mx = 0, my = 0;
+const setTouchHint = () => { document.getElementById('vHow').textContent = '누른 쪽으로 돌고 오르내려요 · 손을 떼면 곧장 날아요'; };
+// 옵션 창은 왼쪽 위 구석에 있어서, 그 위의 마우스까지 조종으로 치면 옵션을 만지는 내내 왼쪽으로 빙글빙글 돈다
+//   → 마우스가 옵션 창 위에 있으면 막대를 가운데로 (곧장 난다). 슬라이더를 잡고 끄는 동안엔 창 밖으로 나가도 마찬가지
+const uiBox = document.getElementById('ui');
+let uiHold = false;
+function steer(e) {
+  if (e.pointerType !== 'mouse' && e.target !== canvas) return;   // 손가락은 하늘을 끌 때만 (옵션 창 슬라이더를 만질 땐 그대로)
+  if (e.pointerType === 'touch' && e.type === 'pointerdown') setTouchHint();
+  if (e.pointerType === 'mouse') {
+    if (e.type === 'pointerdown') uiHold = uiBox.contains(e.target);
+    if (uiHold || uiBox.contains(e.target)) { mx = 0; my = 0; return; }
+  }
+  mx = e.clientX / innerWidth * 2 - 1; my = e.clientY / innerHeight * 2 - 1;
+}
+addEventListener('pointermove', steer);
+addEventListener('pointerdown', steer);
+document.addEventListener('pointerleave', () => { mx = 0; my = 0; });
+// 손가락을 떼면 가운데로 천천히 돌아온다 (마우스가 창 밖으로 나갈 때와 같게)
+const letGo = e => { if (e.pointerType === 'mouse') uiHold = false; else if (e.target === canvas) { mx = 0; my = 0; } };
+addEventListener('pointerup', letGo);
+addEventListener('pointercancel', letGo);
+if (matchMedia('(pointer: coarse)').matches) setTouchHint();
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); togglePause(); } });
+function togglePause() { paused = !paused; document.getElementById('bPause').textContent = paused ? '▶ 계속' : '❚❚ 멈춤'; }
+document.getElementById('bPause').onclick = togglePause;
+document.getElementById('bSeed').onclick = () => { seed++; uploadWeather(seed); histValid = false; };
+document.getElementById('bFold').onclick = () => { const u = document.getElementById('ui'); u.classList.toggle('folded'); document.getElementById('bFold').textContent = u.classList.contains('folded') ? '옵션 ▸' : '옵션 ▾'; };
+for (const k in ui) ui[k].oninput = labels;
+function labels() {
+  const t = +ui.t.value;
+  document.getElementById('vT').textContent = t < 0.25 ? '한낮' : t < 0.7 ? '오후' : '노을';
+  document.getElementById('vV').textContent = Math.round(speed()) + '';
+  document.getElementById('vA').textContent = (+ui.a.value).toFixed(2);
+  document.getElementById('vD').textContent = (+ui.d.value).toFixed(2);
+  document.getElementById('vR').textContent = Math.round(+ui.r.value * 100) + '%';
+}
+const speed = () => 40 + +ui.v.value * 420;
+
+let W = 0, H = 0;
+const dprScale = Math.min(devicePixelRatio || 1, 1.25);
+function resize() {
+  W = Math.round(innerWidth * dprScale); H = Math.round(innerHeight * dprScale);
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+}
+addEventListener('resize', resize);
+
+function setSky(prog, P) {
+  gl.uniform3fv(prog.u.uSun, P.sunDir);
+  gl.uniform3fv(prog.u.uZenith, P.zen); gl.uniform3fv(prog.u.uHorizon, P.hor); gl.uniform3fv(prog.u.uHorizonSun, P.horS);
+  gl.uniform3fv(prog.u.uHaze, P.haze); gl.uniform3fv(prog.u.uSunCol, P.sun);
+}
+
+// 비행기 앞을 가리는 구름: 카메라에서 비행기 픽셀까지 레이마칭과 똑같은 밀도 함수로 짧게 걸어 가며
+//   구름 두께만큼 비행기를 투명하게 → 뒤에 그려진 구름 그림(그 자리 구름 색)이 비행기를 덮는다
+const PL_FOG = {
+  glsl: `precision highp sampler3D;
+uniform sampler2D uWeather, uWeatherF;
+uniform sampler3D uShape, uDetail;
+uniform float uCover, uSigma, uTime;
+uniform vec2 uLean;
+uniform vec3 uCamW;
+` + MARCH_FS.slice(MARCH_FS.indexOf('const float BASE'), MARCH_FS.indexOf('float hg(')) + `
+vec4 plFinish(vec3 col, vec3 wp) {
+  float len = length(wp), od = 0.0, dt = len / 8.0;
+  vec3 rd = wp / len;
+  gFine = 1.0; gDet = 1.0;                                    // 비행기는 늘 코앞 → 구름 그림과 같은 잔무늬 밀도로
+  for (int i = 0; i < 8; i++) {
+    vec3 p = uCamW + rd * (dt * (float(i) + 0.5));
+    Wx w = weather(p);
+    if (roughCov(w, p.y) < 0.005) continue;
+    float hf;
+    od += density(p, w, true, hf) * dt;
+  }
+  float T = exp(-od * uSigma);
+  return vec4(col * T, T);
+}
+// 해 쪽으로 짧게 걸어 가며 그 사이 구름 두께 → 비행기에 닿는 햇빛 비율 (레이마칭의 그늘 계산과 같은 방식)
+float plSunT(vec3 wp) {
+  vec3 lp = uCamW + wp;
+  float od = 0.0, ls = 14.0, h2;
+  gFine = 0.0;
+  for (int j = 0; j < 6; j++) {
+    lp += uSun * ls;
+    Wx w2 = weather(lp);
+    if (roughCov(w2, lp.y) > 0.005) od += density(lp, w2, false, h2) * ls;
+    ls *= 1.7;
+  }
+  od *= uSigma;
+  return exp(-od) * 0.85 + 0.15 * exp(-od * 0.3);
+}`,
+  bind(prog, P) {
+    gl.uniform3f(prog.u.uCamW, camX, camY, camZ);
+    gl.uniform1f(prog.u.uCover, +ui.a.value);
+    gl.uniform1f(prog.u.uSigma, 0.085 * +ui.d.value);
+    gl.uniform1f(prog.u.uTime, simT);
+    gl.uniform2f(prog.u.uLean, Math.cos(windA) * lean, Math.sin(windA) * lean);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texWeather); gl.uniform1i(prog.u.uWeather, 2);
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, texWeatherF); gl.uniform1i(prog.u.uWeatherF, 5);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_3D, texShape); gl.uniform1i(prog.u.uShape, 3);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_3D, texDetail); gl.uniform1i(prog.u.uDetail, 4);
+    gl.activeTexture(gl.TEXTURE0);
+  },
+};
+
+// ───── 종이비행기 + 뒤에서 따라가는 카메라 ─────
+//  비행 놀이처럼 조종한다: 화면 가운데가 '막대 가운데'.
+//   좌우: 가운데서 멀수록 날개를 크게 기울이고, 기운 만큼 계속 돈다 → 한쪽에 두면 빙글빙글 끝없이 돈다.
+//         가운데로 돌아오면(손가락을 떼거나 마우스가 창 밖으로 나가면) 날개를 펴고 곧장 난다.
+//   위아래: 가운데서 멀수록 빨리 오르내리되, 정해 둔 높이 범위 끝에서는 부드럽게 멈춘다.
+//   카메라: 비행기 뒤 조금 위에서 따라가고, 도는 방향은 조금 늦게 따라 돈다 (도는 동안 비행기 옆모습과
+//           도는 쪽으로 앞서 나간 모습이 보이게). 비행기 기울기·오르내림은 일부만 따라간다.
+//  비행기를 끄면 같은 조종으로 비행기 자리에서 앞을 본다 (조종석 시점).
+const planeChk = document.getElementById('cPlane');
+const PL = {x: 0, y: -7.5, z: 0, vy: 0, ay: 0, hd: 0, ch: 0, bankC: 0, turn: 0, ox: 0, oy: 0, bank: 0, yaw: 0, pitch: 0};
+const PL_D = 20, PL_S = 9.5, PL_UP = 7.5;       // 카메라~비행기 거리, 비행기 길이, 카메라가 비행기보다 높은 정도 (조금 위에서 내려다봐야 날개 윗면이 보인다)
+const ALT_LO = -120, ALT_HI = 170;               // 비행기가 오르내릴 수 있는 높이 (운해 꼭대기는 약 -190)
+const BANK_MAX = 0.85, TURN_MAX = 0.62;          // 최대로 기울이는 각(약 49°) · 그때 도는 빠르기(초당 약 36° → 한 바퀴 10초)
+const fwdV = h => [Math.sin(h), -Math.cos(h)];   // 방향 h 로 나아갈 때 xz 앞쪽 (h=0 은 -z, + 는 오른쪽으로 돈 것)
+const rightV = h => [Math.cos(h), Math.sin(h)];
+const stick = v => Math.sign(v) * Math.max(0, Math.abs(v) - 0.06) / 0.94;   // 가운데 조금은 놀이(안 움직임)
+function flyPlane(dt) {
+  const t = simT, spd = speed(), fwd = spd + 250;
+  const sx = stick(mx), sy = stick(my);
+  // 좌우: 막대만큼 날개를 기울이고, 기운 만큼 돈다
+  PL.bankC += (-sx * BANK_MAX - PL.bankC) * (1 - Math.exp(-dt * 3.5));
+  PL.turn = -PL.bankC / BANK_MAX * TURN_MAX;
+  PL.hd += PL.turn * dt;
+  // 위아래: 막대만큼 오르내리는 빠르기, 높이 범위 끝에 다가가면 줄어든다 (+ 종이라 살짝 출렁)
+  let vyT = -sy * 130;
+  const yp = PL.y + PL.vy * 0.45;                  // 조금 뒤 높이로 미리 판단해야 끝에서 넘치지 않는다
+  vyT *= vyT > 0 ? smooth(0, 110, ALT_HI - yp) : smooth(0, 110, yp - ALT_LO);
+  vyT += Math.cos(t * 0.37) * 0.37 * 8 + Math.cos(t * 1.3) * 1.3 * 1.4;
+  const pvy = PL.vy;
+  PL.vy += (vyT - PL.vy) * (1 - Math.exp(-dt * 2.2));
+  PL.y = Math.max(ALT_LO - 20, Math.min(ALT_HI + 20, PL.y + PL.vy * dt));
+  const ay = (PL.vy - pvy) / Math.max(dt, 1e-3);
+  PL.ay = ay * 4 + Math.abs(PL.turn) * fwd * 4;    // 날개에 걸리는 힘 (끌어올리거나 돌 때 날개가 위로 휜다)
+  // 앞으로
+  const F = fwdV(PL.hd);
+  PL.x += F[0] * spd * dt; PL.z += F[1] * spd * dt;
+
+  const kb = 1 - Math.exp(-dt * 7);
+  const flutter = 0.05 * Math.sin(t * 4.7) + 0.03 * Math.sin(t * 7.9 + 1.3) + 0.015 * Math.sin(t * 13.1);
+  PL.bank += (PL.bankC + flutter - PL.bank) * kb;
+  PL.yaw = PL.hd + 0.02 * Math.sin(t * 3.1);
+  PL.pitch += (Math.atan((PL.vy + ay * 0.1) / fwd) * 0.7 + 0.03 * Math.sin(t * 3.9 + 0.7) - PL.pitch) * kb;
+
+  const ka = 1 - Math.exp(-dt * 3);
+  if (planeChk.checked) {
+    PL.ch += (PL.hd - PL.ch) * (1 - Math.exp(-dt * 2.4));   // 카메라는 도는 방향을 조금 늦게 따라 돈다
+    const ko = 1 - Math.exp(-dt * 4);
+    const oxMax = 8 * Math.min(1, viewTan()[0] / (Math.tan(FOVY / 2) * 1.6));   // 좁은 화면이면 옆으로 앞서는 폭도 줄인다
+    PL.ox += (Math.max(-oxMax, Math.min(oxMax, PL.turn / TURN_MAX * oxMax)) - PL.ox) * ko;
+    PL.oy += (Math.max(-7, Math.min(7, PL.vy * 0.05)) - PL.oy) * ko;
+    const Fc = fwdV(PL.ch), Rc = rightV(PL.ch);
+    camX = PL.x - Fc[0] * PL_D - Rc[0] * PL.ox;
+    camZ = PL.z - Fc[1] * PL_D - Rc[1] * PL.ox;
+    camY = PL.y + PL_UP - PL.oy;
+    yaw = PL.ch;
+    pitch += (-0.16 + PL.pitch * 0.3 - pitch) * ka;
+    roll += (PL.bank * 0.3 - roll) * ka;
+  } else {                                     // 조종석 시점
+    PL.ch = PL.hd; PL.ox = 0; PL.oy = 0;
+    camX = PL.x; camZ = PL.z; camY = PL.y + PL_UP;
+    yaw = PL.hd;
+    pitch += (-0.07 + PL.pitch * 0.6 - pitch) * ka;
+    roll += (PL.bank * 0.5 - roll) * ka;
+  }
+  // 하늘은 WSIZE 마다 되풀이되니, 멀리 가면 비행기와 카메라를 함께 한 칸 되돌린다 (숫자가 커지지 않게)
+  const sxw = Math.floor(camX / WSIZE) * WSIZE, szw = Math.floor(camZ / WSIZE) * WSIZE;
+  if (sxw) { camX -= sxw; PL.x -= sxw; }
+  if (szw) { camZ -= szw; PL.z -= szw; }
+}
+
+// 종이비행기 모양: A4 로 접는 기본 '다트'. 접는 선이 모두 코끝 한 점에서 퍼져 나간다.
+//   날개 2장(코에서 꼬리까지 긴 삼각형, 위로 약 10° 들림) + 날개 밑에 매달린 몸통 2장(아래 접힌 선에서 맞붙음).
+//   (s, t) 로 펼친 종이 좌표: s = 코(0) → 꼬리(1), t = 날개 뿌리(0) → 날개 앞전(1) / 몸통 위(0) → 아래 접힌 선(1)
+//   날개가 바람에 휘청이고, 뒷전이 살짝 말려 올라가고, 종이가 미세하게 물결치는 건 셰이더에서 그때그때 계산.
+const PL_HULL = [[0, 0, -0.62], [0, 0, 0.38], [-0.33, 0.1, 0.38], [0.33, 0.1, 0.38], [-0.33, -0.02, 0.38], [0.33, -0.02, 0.38], [0, -0.17, 0.38]];
+const PL_SURF = `
+uniform vec4 uFlex;                 // 왼날개 휨 · 오른날개 휨 · 뒷전 말림 · (안 씀)
+const float PL_SPAN = 0.315;        // 꼬리에서 날개 반폭 (길이 1 기준)
+vec3 plSurf(float part, float s, float t) {
+  float z = mix(-0.62, 0.38, s);
+  if (part < 1.5) {
+    float sg = part < 0.5 ? -1.0 : 1.0;
+    float d = PL_SPAN * s * t;                                   // 뿌리에서 바깥쪽으로 거리
+    float y = d * 0.17;                                          // 위로 살짝 들린 날개
+    y += (part < 0.5 ? uFlex.x : uFlex.y) * d * d * 4.0;          // 바람·하중에 날개가 휘청
+    y += uFlex.z * smoothstep(0.86, 1.0, s) * t * 0.03;           // 뒷전이 살짝 말려 올라감
+    y += 0.0025 * sin(s * 11.0 + t * 4.0 + part * 2.0) * t;       // 종이 물결
+    return vec3(sg * (0.002 + d), y, z);
+  }
+  float sg = part < 2.5 ? -1.0 : 1.0;
+  return vec3(sg * mix(0.002, 0.0003, t), -0.15 * s * t, z);    // 몸통: 위는 날개 뿌리, 아래는 맞붙은 접힌 선
+}`;
+const PL_VS = `#version 300 es
+layout(location=0) in vec3 aSTP;
+uniform mat4 uProj;
+uniform mat3 uView, uModel;
+uniform vec3 uRel;
+uniform float uScale;
+${PL_SURF}
+out vec3 vWP, vN, vNL, vSTP;
+void main() {
+  float s = aSTP.x, t = aSTP.y, part = aSTP.z;
+  vec3 p = plSurf(part, s, t);
+  float sc = clamp(s, 0.04, 0.985), e = 0.012;
+  vec3 ds = plSurf(part, sc + e, t) - plSurf(part, sc - e, t);
+  vec3 dt = plSurf(part, sc, min(t + e, 1.0)) - plSurf(part, sc, max(t - e, 0.0));
+  vNL = normalize(cross(ds, dt));
+  vSTP = aSTP;
+  vWP = uModel * (p * uScale) + uRel;
+  vN = uModel * vNL;
+  gl_Position = uProj * vec4(uView * vWP, 1.0);
+}`;
+const PL_SVS = `#version 300 es
+layout(location=0) in vec3 aSTP;
+uniform mat4 uShadow;
+uniform mat3 uModel;
+uniform vec3 uRel;
+uniform float uScale;
+${PL_SURF}
+void main() { gl_Position = uShadow * vec4(uModel * (plSurf(aSTP.z, aSTP.x, aSTP.y) * uScale) + uRel, 1.0); }`;
+const PL_SFS = `#version 300 es
+precision mediump float;
+void main() {}`;
+const PL_FS = `#version 300 es
+precision highp float;
+precision highp sampler2DShadow;
+uniform vec3 uSun, uSunCol, uSky, uBounce;
+uniform float uSunI, uScale;
+uniform mat4 uShadow;
+uniform sampler2DShadow uShadowMap;
+in vec3 vWP, vN, vNL, vSTP;
+out vec4 o;
+${PL_FOG.glsl}
+float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vn3(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+void main() {
+  float s = vSTP.x, t = vSTP.y, part = vSTP.z;
+  bool wing = part < 1.5;
+  vec3 v = normalize(-vWP);
+  vec3 ng = normalize(vN);
+  float side = dot(ng, v) < 0.0 ? -1.0 : 1.0;                     // 종이는 양면: 보는 쪽 면 기준으로
+  ng *= side;
+  vec3 nl = vNL * side;
+
+  // 펼친 종이 위 좌표 (길이 1 기준) → 종이 결 · 살짝 구겨진 면
+  vec3 tp = vec3(s, (wing ? 0.315 : 0.15) * s * t, part * 3.1);
+  float fib = vn3(tp * vec3(110.0, 110.0, 1.0)) * 0.6 + vn3(tp * vec3(300.0, 300.0, 1.0)) * 0.4;
+  vec3 crum = vec3(vn3(tp * 16.0 + 3.0), vn3(tp * 16.0 + 7.0), vn3(tp * 16.0 + 11.0)) - 0.5;
+  vec3 n = normalize(ng + crum * 0.07);
+
+  // 겹친 장수: 다트는 접는 선이 다 코끝에서 퍼지므로 겹친 구역도 코끝에서 퍼지는 쐐기 (t 로 나뉨)
+  float L = wing ? 1.0 + step(0.42, t) + step(0.78, t) : 2.0 + step(t, 0.55);
+
+  // 자기 그림자 (날개가 몸통에, 몸통이 날개 아랫면에 드리우는 그늘) — 해 쪽 면으로 살짝 띄워 비교
+  float ndl = dot(n, uSun);
+  vec3 nS = dot(ng, uSun) >= 0.0 ? ng : -ng;
+  vec4 sc = uShadow * vec4(vWP + nS * 0.012 * uScale, 1.0);
+  vec3 sp = sc.xyz * 0.5 + 0.5;
+  float sh = 0.0;
+  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++)
+    sh += texture(uShadowMap, vec3(sp.xy + vec2(float(i), float(j)) * (1.4 / 1024.0), sp.z - 0.0015));
+  sh /= 9.0;
+
+  // 구석 어둠 (날개 밑 몸통 옆, 몸통 두 장 사이 틈)
+  float ao = 1.0;
+  if (wing) {
+    float dRoot = 0.315 * s * t;
+    ao = nl.y < 0.0 ? mix(0.5, 1.0, smoothstep(0.0, 0.07, dRoot)) : mix(0.7, 1.0, smoothstep(0.0, 0.008, dRoot));
+  } else {
+    float sg = part < 2.5 ? -1.0 : 1.0;
+    ao = nl.x * sg < 0.0 ? 0.62 : mix(0.6, 1.0, smoothstep(0.0, 0.6, t));   // 안쪽 면도 종이 너머 빛이 비쳐 아주 어둡진 않다
+  }
+
+  vec3 sunE = uSunCol * uSunI * plSunT(vWP);                     // 구름 속·구름 그늘에선 햇빛이 줄어든다
+  vec3 envF = mix(uBounce, uSky, n.y * 0.5 + 0.5) * ao;          // 위는 하늘빛, 아래는 구름에서 튀어 오는 빛
+  vec3 envB = mix(uBounce, uSky, -n.y * 0.5 + 0.5) * ao;
+  float alb = 0.84 + 0.03 * (L - 1.0);                            // 겹칠수록 조금 더 하얗게 되비침
+  float tr = 0.3 * pow(0.38, L - 1.0);                            // 종이 한 장은 빛을 30% 쯤 통과, 겹칠수록 확 줄어듦
+  vec3 col = alb * (sunE * max(ndl, 0.0) * sh + envF)
+           + tr * vec3(1.0, 0.95, 0.86) * (sunE * max(-ndl, 0.0) * sh + envB * 0.6);   // 뒤에서 비치는 빛 (겹친 쐐기가 어둡게 비침)
+
+  // 접힌 가장자리: 앞전은 여러 겹 접혀 둥글어서 빛을 받고, 겹친 종이 끝이 윗장 밑으로 희미하게 비친다
+  if (wing) {
+    float span = 0.315 * s, px = max(fwidth(t) * span, 1e-5);
+    float lead = 1.0 - smoothstep(0.0, max(0.004, px * 1.2), span * (1.0 - t));
+    float flap = (1.0 - smoothstep(0.0, px * 1.1, abs(t - 0.42) * span)) + (1.0 - smoothstep(0.0, px * 1.1, abs(t - 0.78) * span));
+    col *= 1.0 + 0.1 * lead * (0.4 + 0.6 * sh) - 0.035 * flap;
+  }
+  col *= 1.0 + (fib - 0.5) * 0.06;
+
+  // 무광 종이의 아주 약한 윤기 + 비스듬히 볼 때 번들
+  vec3 hv = normalize(uSun + v);
+  col += sunE * pow(max(dot(n, hv), 0.0), 16.0) * 0.06 * sh * step(0.0, ndl);
+  col += mix(uBounce, uSky, 0.6) * pow(1.0 - max(dot(n, v), 0.0), 5.0) * 0.15;
+
+  vec3 hi = 0.86 + 0.14 * (1.0 - exp(-(col - 0.86) / 0.14));      // 하얗게 날아가지 않게 밝은 끝만 부드럽게
+  col = mix(col, hi, step(vec3(0.86), col));
+  o = plFinish(col, vWP);                                         // 앞을 가리는 구름만큼 묻힘
+}`;
+const PL_CVS = `#version 300 es
+void main() { gl_Position = vec4(float((gl_VertexID & 1) * 4 - 1), float((gl_VertexID >> 1) * 4 - 1), 0.0, 1.0); }`;
+const PL_CFS = `#version 300 es
+precision highp float;
+uniform sampler2D uImg;
+out vec4 o;
+void main() { o = texelFetch(uImg, ivec2(gl_FragCoord.xy), 0); }`;
+const PL_SHN = 1024;
+let plProg = null, plShProg, plComp, plVao, plEmpty, plN = 0, plMsFbo, plColRb, plDepRb, plResFbo, plTex, plShFbo, plShTex, plW = 0, plH = 0;
+function initPlane() {
+  plProg = compile(PL_VS, PL_FS);
+  plShProg = compile(PL_SVS, PL_SFS);
+  plComp = compile(PL_CVS, PL_CFS);
+  // 종이 4장을 잘게 나눈 격자 (휘어질 수 있게)
+  const d = [];
+  const grid = (part, ns, nt) => {
+    for (let i = 0; i < ns; i++) for (let j = 0; j < nt; j++) {
+      const s0 = i / ns, s1 = (i + 1) / ns, t0 = j / nt, t1 = (j + 1) / nt;
+      d.push(s0, t0, part, s1, t0, part, s1, t1, part, s0, t0, part, s1, t1, part, s0, t1, part);
+    }
+  };
+  grid(0, 20, 10); grid(1, 20, 10); grid(2, 20, 3); grid(3, 20, 3);
+  plN = d.length / 3;
+  plVao = gl.createVertexArray(); gl.bindVertexArray(plVao);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
+  gl.bindVertexArray(null);
+  plEmpty = gl.createVertexArray();
+  plMsFbo = gl.createFramebuffer(); plColRb = gl.createRenderbuffer(); plDepRb = gl.createRenderbuffer();
+  plResFbo = gl.createFramebuffer(); plTex = gl.createTexture();
+  // 해 쪽에서 본 깊이 (자기 그림자용)
+  plShTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, plShTex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, PL_SHN, PL_SHN);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+  plShFbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, plShFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, plShTex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+function ensurePlaneFbo() {
+  if (plW === W && plH === H) return;
+  const ns = Math.min(4, gl.getParameter(gl.MAX_SAMPLES));       // 종이 가장자리를 매끈하게 (멀티샘플)
+  gl.bindRenderbuffer(gl.RENDERBUFFER, plColRb); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, ns, gl.RGBA8, W, H);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, plDepRb); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, ns, gl.DEPTH_COMPONENT24, W, H);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, plMsFbo);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, plColRb);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, plDepRb);
+  gl.bindTexture(gl.TEXTURE_2D, plTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, plResFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, plTex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  plW = W; plH = H;
+}
+// r2·u2·f = 카메라의 오른쪽·위·앞 방향
+function drawPlane(r2, u2, f, P) {
+  if (!plProg) initPlane();
+  ensurePlaneFbo();
+  const cy = Math.cos(PL.yaw), sy = Math.sin(PL.yaw), cp = Math.cos(PL.pitch), sp = Math.sin(PL.pitch);
+  const F = [sy * cp, sp, -cy * cp];
+  let R0 = [-F[2], 0, F[0]]; const rl = Math.hypot(...R0); R0 = R0.map(v => v / rl);
+  const U0 = [R0[1] * F[2] - R0[2] * F[1], R0[2] * F[0] - R0[0] * F[2], R0[0] * F[1] - R0[1] * F[0]];
+  const cb = Math.cos(PL.bank), sb = Math.sin(PL.bank);
+  const Rb = R0.map((v, i) => v * cb + U0[i] * sb), Ub = U0.map((v, i) => v * cb - R0[i] * sb);
+  const model = new Float32Array([...Rb, ...Ub, -F[0], -F[1], -F[2]]);
+  const rel = [PL.x - camX, PL.y - camY, PL.z - camZ];
+
+  // 화면에서 비행기가 차지하는 네모만 그린다
+  const [tX, tY] = viewTan(), fx = 1 / tX, fy = 1 / tY;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const p of PL_HULL) {
+    const wp = [0, 1, 2].map(i => (model[i] * p[0] + model[3 + i] * p[1] + model[6 + i] * p[2]) * PL_S + rel[i]);
+    const vz = wp[0] * f[0] + wp[1] * f[1] + wp[2] * f[2];
+    if (vz < 0.6) return;                                       // 카메라 뒤로 넘어가면 안 그림
+    const vx = wp[0] * r2[0] + wp[1] * r2[1] + wp[2] * r2[2], vy = wp[0] * u2[0] + wp[1] * u2[1] + wp[2] * u2[2];
+    const sx = (vx / vz * fx * 0.5 + 0.5) * W, sy2 = (vy / vz * fy * 0.5 + 0.5) * H;
+    x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy2); y1 = Math.max(y1, sy2);
+  }
+  x0 = Math.max(0, Math.floor(x0) - 8); y0 = Math.max(0, Math.floor(y0) - 8);
+  x1 = Math.min(W, Math.ceil(x1) + 8); y1 = Math.min(H, Math.ceil(y1) + 8);
+  if (x1 <= x0 || y1 <= y0) return;
+
+  // 날개 휨: 끌어올릴 때(하중) 위로 휘고, 바람에 양쪽이 따로 파르르
+  const t = simT, load = Math.tanh((PL.ay || 0) / 2500);
+  const flex = [0.05 * load + 0.02 * Math.sin(t * 17.3) + 0.01 * Math.sin(t * 31.7 + 1.0),
+                0.05 * load + 0.02 * Math.sin(t * 16.1 + 2.0) + 0.01 * Math.sin(t * 29.3 + 0.4), 1.0, 0.0];
+
+  // 해 쪽에서 내려다본 직교 투영 (비행기 둘레만)
+  const Ls = P.sunDir;
+  let lx = [Ls[2], 0, -Ls[0]]; let ll = Math.hypot(...lx);
+  if (ll < 1e-3) { lx = [1, 0, 0]; ll = 1; }
+  lx = lx.map(v => v / ll);
+  const ly = [Ls[1] * lx[2] - Ls[2] * lx[1], Ls[2] * lx[0] - Ls[0] * lx[2], Ls[0] * lx[1] - Ls[1] * lx[0]];
+  const Rr = 0.72 * PL_S, dt3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const shadowM = new Float32Array([lx[0] / Rr, ly[0] / Rr, -Ls[0] / Rr, 0, lx[1] / Rr, ly[1] / Rr, -Ls[1] / Rr, 0, lx[2] / Rr, ly[2] / Rr, -Ls[2] / Rr, 0,
+                                    -dt3(lx, rel) / Rr, -dt3(ly, rel) / Rr, dt3(Ls, rel) / Rr, 1]);
+  const hadBlend = gl.isEnabled(gl.BLEND);
+  gl.disable(gl.BLEND);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, plShFbo);
+  gl.viewport(0, 0, PL_SHN, PL_SHN);
+  gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
+  gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
+  gl.useProgram(plShProg.p);
+  gl.uniformMatrix4fv(plShProg.u.uShadow, false, shadowM);
+  gl.uniformMatrix3fv(plShProg.u.uModel, false, model);
+  gl.uniform3fv(plShProg.u.uRel, rel);
+  gl.uniform1f(plShProg.u.uScale, PL_S);
+  gl.uniform4fv(plShProg.u.uFlex, flex);
+  gl.bindVertexArray(plVao);
+  gl.drawArrays(gl.TRIANGLES, 0, plN);
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+
+  // 비행기 (멀티샘플)
+  gl.enable(gl.SCISSOR_TEST); gl.scissor(x0, y0, x1 - x0, y1 - y0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, plMsFbo);
+  gl.viewport(0, 0, W, H);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(plProg.p);
+  const nf = 1 / (0.5 - 200);
+  gl.uniformMatrix4fv(plProg.u.uProj, false, new Float32Array([fx, 0, 0, 0, 0, fy, 0, 0, 0, 0, 200.5 * nf, -1, 0, 0, 200 * nf, 0]));
+  gl.uniformMatrix3fv(plProg.u.uView, false, new Float32Array([r2[0], u2[0], -f[0], r2[1], u2[1], -f[1], r2[2], u2[2], -f[2]]));
+  gl.uniformMatrix3fv(plProg.u.uModel, false, model);
+  gl.uniform3fv(plProg.u.uRel, rel);
+  gl.uniform1f(plProg.u.uScale, PL_S);
+  gl.uniform4fv(plProg.u.uFlex, flex);
+  gl.uniformMatrix4fv(plProg.u.uShadow, false, shadowM);
+  gl.uniform3fv(plProg.u.uSun, Ls); gl.uniform3fv(plProg.u.uSunCol, P.sun);
+  gl.uniform1f(plProg.u.uSunI, P.sunI ? P.sunI * 0.72 : 1.1);
+  gl.uniform3fv(plProg.u.uSky, P.ambT.map(v => v * 0.85));
+  gl.uniform3fv(plProg.u.uBounce, P.sun.map((v, i) => Math.min(1, v * 0.5 + P.ambT[i] * 0.45)));
+  PL_FOG.bind(plProg, P);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, plShTex); gl.uniform1i(plProg.u.uShadowMap, 1);
+  gl.drawArrays(gl.TRIANGLES, 0, plN);
+  gl.bindTexture(gl.TEXTURE_2D, null); gl.activeTexture(gl.TEXTURE0);
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, plMsFbo); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, plResFbo);
+  gl.blitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(plComp.p);
+  gl.bindTexture(gl.TEXTURE_2D, plTex); gl.uniform1i(plComp.u.uImg, 0);
+  gl.bindVertexArray(plEmpty);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindVertexArray(null);
+  gl.disable(gl.SCISSOR_TEST);
+  if (!hadBlend) gl.disable(gl.BLEND);
+}
+
+// ───── 7. 그리기 ─────
+let last = performance.now(), fpsAvg = 60, infoTimer = 0, frameNo = 0;
+const windA = 0.6, lean = 0.14;
+// 화면에 안 보이면 그리지 않는다 (글 속 iframe 으로 넣었을 때, 스크롤해서 지나가면 쉬게)
+let onScreen = true;
+if ('IntersectionObserver' in window) new IntersectionObserver(es => { onScreen = es[es.length - 1].isIntersecting; }).observe(canvas);
+function frame(now) {
+  if (!onScreen) { last = now; requestAnimationFrame(frame); return; }
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  fpsAvg += (1 / Math.max(dt, 1e-3) - fpsAvg) * 0.05;
+  if (!paused) {
+    simT += dt;
+    flyPlane(dt);          // 조종: 종이비행기가 날고 카메라는 뒤에서 따라감 (끄면 조종석 시점)
+  }
+  resize();
+  const P = palette(+ui.t.value);
+  const cp = Math.cos(pitch), f = [Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp];
+  let r = [-f[2], 0, f[0]]; const rl = Math.hypot(...r); r = r.map(v => v / rl);
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const cr = Math.cos(roll), sr = Math.sin(roll);
+  const r2 = r.map((v, i) => v * cr + u[i] * sr), u2 = u.map((v, i) => v * cr - r[i] * sr);
+  const invView = new Float32Array([...r2, ...u2, -f[0], -f[1], -f[2]]);
+  const [tanX, tanY] = viewTan();
+
+  // ① 낮은 해상도로 레이마칭
+  const rs = +ui.r.value, w = Math.max(32, Math.round(W * rs)), h = Math.max(32, Math.round(H * rs));
+  ensureFbo(w, h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.viewport(0, 0, w, h);
+  gl.useProgram(marchProg.p);
+  setSky(marchProg, P);
+  gl.uniformMatrix3fv(marchProg.u.uInvView, false, invView);
+  gl.uniform2f(marchProg.u.uTan, tanX, tanY);
+  gl.uniform3f(marchProg.u.uCam, camX, camY, camZ);
+  gl.uniform1f(marchProg.u.uCover, +ui.a.value);
+  gl.uniform1f(marchProg.u.uSigma, 0.085 * +ui.d.value);
+  gl.uniform1f(marchProg.u.uFogDist, P.fog);
+  gl.uniform1f(marchProg.u.uTime, simT);
+  gl.uniform1f(marchProg.u.uSunI, P.sunI);
+  gl.uniform4f(marchProg.u.uLight, P.g0, P.ms, P.pw, P.sh);
+  gl.uniform3fv(marchProg.u.uAmbTop, P.ambT); gl.uniform3fv(marchProg.u.uAmbBot, P.ambB);
+  gl.uniform2f(marchProg.u.uLean, Math.cos(windA) * lean, Math.sin(windA) * lean);
+  gl.uniform1f(marchProg.u.uFrame, (frameNo++) % 64);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texWeather); gl.uniform1i(marchProg.u.uWeather, 0);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texWeatherF); gl.uniform1i(marchProg.u.uWeatherF, 3);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, texShape); gl.uniform1i(marchProg.u.uShape, 1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_3D, texDetail); gl.uniform1i(marchProg.u.uDetail, 2);
+  gl.bindVertexArray(vao);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // ② 지난 프레임들과 섞기 (카메라가 움직인 만큼 되짚어서)
+  const cam = [camX, camY, camZ];
+  const src = hist[histI], dst = hist[1 - histI];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+  gl.useProgram(resolveProg.p);
+  gl.uniformMatrix3fv(resolveProg.u.uInvView, false, invView);
+  gl.uniformMatrix3fv(resolveProg.u.uPrevInvView, false, prevInvView || invView);
+  gl.uniform2f(resolveProg.u.uTan, tanX, tanY);
+  gl.uniform2f(resolveProg.u.uTexel, 1 / w, 1 / h);
+  let dx = prevCam ? camX - prevCam[0] : 0, dz = prevCam ? camZ - prevCam[2] : 0;
+  if (Math.abs(dx) > WSIZE / 2) dx -= Math.sign(dx) * WSIZE;     // 세계가 한 바퀴 돌아 camX·camZ 가 건너뛴 순간
+  if (Math.abs(dz) > WSIZE / 2) dz -= Math.sign(dz) * WSIZE;
+  gl.uniform3f(resolveProg.u.uCamDelta, dx, prevCam ? camY - prevCam[1] : 0, dz);
+  gl.uniform1f(resolveProg.u.uValid, histValid ? 1 : 0);
+  gl.uniform1f(resolveProg.u.uBlend, 0.12);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fboTex); gl.uniform1i(resolveProg.u.uCur, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src.tex); gl.uniform1i(resolveProg.u.uHist, 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  histI = 1 - histI; histValid = true; prevInvView = invView; prevCam = cam;
+
+  // ③ 화면 크기로 부드럽게 늘려 그리기
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(blitProg.p);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, dst.tex); gl.uniform1i(blitProg.u.uImg, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (planeChk.checked) drawPlane(r2, u2, f, P);   // ④ 맨 위에 종이비행기
+  gl.bindVertexArray(vao);
+
+  if ((infoTimer += dt) > 0.5) { infoTimer = 0; document.getElementById('vInfo').textContent = `${w}×${h} 로 계산 · ${Math.round(fpsAvg)} fps`; }
+  requestAnimationFrame(frame);
+}
+
+// 노이즈 만드는 데 잠깐 걸리므로, 안내 문구가 먼저 보이게 한 박자 쉬고 시작
+labels();
+setTimeout(() => {
+  try {
+    const t0 = performance.now();
+    marchProg = compile(FS_VS, MARCH_FS);
+    blitProg = compile(FS_VS, BLIT_FS);
+    resolveProg = compile(FS_VS, RESOLVE_FS);
+    texShape = tex3D(makeShape(64), 64, gl.RG, gl.RG8);
+    texDetail = tex3D(makeDetail(32), 32, gl.RED, gl.R8);
+    uploadWeather(seed);
+    console.log('setup ms', Math.round(performance.now() - t0));
+    msg.style.display = 'none';
+    resize();
+    last = performance.now();
+    requestAnimationFrame(frame);
+  } catch (e) {
+    msg.style.color = '#222'; msg.textContent = '셰이더 오류\n' + e.message; console.error(e);
+  }
+}, 30);
+</script>
+</body>
+</html>

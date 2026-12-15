@@ -6,8 +6,15 @@
     <description>Recent content in Posts on 둥충코딩</description>
     <generator>Hugo</generator>
     <language>ko-kr</language>
-    <lastBuildDate>Mon, 14 Dec 2026 23:20:00 +0900</lastBuildDate>
+    <lastBuildDate>Wed, 16 Dec 2026 00:10:00 +0900</lastBuildDate>
     <atom:link href="https://doongchoong.github.io/posts/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>구름렌더링</title>
+      <link>https://doongchoong.github.io/posts/%EA%B5%AC%EB%A6%84%EB%A0%8C%EB%8D%94%EB%A7%81/</link>
+      <pubDate>Wed, 16 Dec 2026 00:10:00 +0900</pubDate>
+      <guid>https://doongchoong.github.io/posts/%EA%B5%AC%EB%A6%84%EB%A0%8C%EB%8D%94%EB%A7%81/</guid>
+      <description>&lt;p&gt;예전부터 하늘을 나는 장면을 코드로 그리고 싶었는데&#xA;클로드에게 부탁하여 WebGL로 만들어 보았다.&#xA;같은 장면을 스프라이트와 레이마칭 두 가지 방식으로 만들었는데&#xA;구름이 어떤 식으로 그려지는지 기록한다.&lt;/p&gt;&#xA;&lt;p&gt;레이마칭으로 만든 결과물부터 먼저 보면 다음과 같다.&lt;/p&gt;&#xA;&#xA;&lt;style&gt;&#xA;  .cl-frame { display:block; width:100%; aspect-ratio:4/3; border:0; border-radius:8px; margin:0 0 2rem; background:#7fa6d2; }&#xA;  @media (max-width:600px) { .cl-frame { aspect-ratio:3/4; } }&#xA;&lt;/style&gt;&#xA;&lt;iframe class=&#34;cl-frame&#34; src=&#34;https://doongchoong.github.io/static/clouds/&#34; title=&#34;clouds&#34; loading=&#34;lazy&#34;&gt;&lt;/iframe&gt;&#xA;&#xA;&lt;p&gt;WebGL2가 되는 브라우져에서만 돌아간다.&lt;/p&gt;&#xA;&lt;h2 id=&#34;1-스프라이트&#34;&gt;1. 스프라이트&lt;/h2&gt;&#xA;&lt;p&gt;먼저 스프라이트 방식.&#xA;흐릿한 구름 조각 그림 하나를 반투명한 사각형 2만 장쯤에 붙여서 하늘에 뿌린다.&#xA;사각형은 항상 카메라를 바라보고(빌보드), 여러 장이 겹쳐 쌓인 곳은 진해져서&#xA;덩어리처럼 보이게 된다.&lt;/p&gt;</description>
+    </item>
     <item>
       <title>주식심리시뮬레이션</title>
       <link>https://doongchoong.github.io/posts/%EC%A3%BC%EC%8B%9D%EC%8B%AC%EB%A6%AC%EC%8B%9C%EB%AE%AC%EB%A0%88%EC%9D%B4%EC%85%98/</link>
