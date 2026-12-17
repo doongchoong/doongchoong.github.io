@@ -1,10 +1,13 @@
 {{ define "main" }}
 <div class="post-container">
+  {{ partial "nav.html" . }}
+  {{- /* 날짜가 없는 페이지(about)는 본문에 제목이 있어서 머리를 따로 그리지 않는다 */ -}}
+  {{ if not .Date.IsZero }}
   <div class="post-header">
-    <a href="{{ "/" | relURL }}" class="back-link">← Back to home</a>
     <h1 class="post-title">{{ .Title }}</h1>
     <div class="post-date">{{ .Date.Format "January 2, 2006" }}</div>
   </div>
+  {{ end }}
   
     {{ if .Params.toc }}
         <aside {{ if .Params.tocBorder }} class="toc" {{ end }}>

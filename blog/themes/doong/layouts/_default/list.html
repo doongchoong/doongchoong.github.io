@@ -1,5 +1,6 @@
 {{ define "main" }}
 <div class="posts-container">
+  {{ partial "nav.html" . }}
   <div class="posts-header">
     <h1 class="posts-title">{{ .Title }}</h1>
     {{ if .Description }}

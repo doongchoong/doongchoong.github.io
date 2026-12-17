@@ -18,7 +18,7 @@ tocBorder : true
   .sw-frame { display:block; width:100%; aspect-ratio:4/3; border:0; border-radius:8px; margin:0 0 2rem; background:#7d9288; }
   @media (max-width:600px) { .sw-frame { aspect-ratio:3/4; } }
 </style>
-<iframe class="sw-frame" src="/static/shore-waves/" title="shore-waves" loading="lazy"></iframe>
+<iframe class="sw-frame" src="/works/shore-waves/" title="shore-waves" loading="lazy"></iframe>
 {{< /raw >}}
 
 WebGL2와 float 텍스처가 되는 브라우져에서만 돌아간다.

@@ -1,0 +1,35 @@
+{{- /* /works/: content/works/_index.md의 works 목록을 카드로 그린다.
+       작품 파일은 static/works/<dir>/에 있고, 카드는 그 주소로 바로 연결한다.
+       url이 있으면 다른 곳에 배포된 작품이다: 카드는 그 주소를 새 탭으로 열고, 썸네일만 static/works/<dir>/에서 읽는다. */ -}}
+{{ define "main" }}
+<div class="posts-container">
+  {{ partial "nav.html" . }}
+  <div class="posts-header">
+    <h1 class="posts-title">{{ .Title }}</h1>
+    {{ with .Description }}
+    <div class="posts-description">{{ . }}</div>
+    {{ end }}
+  </div>
+
+  <div class="gallery">
+    {{ range .Params.works }}
+    {{ $dir := printf "/works/%s/" .dir | relURL }}
+    {{ $url := .url | default $dir }}
+    <div class="gallery-card">
+      <a href="{{ $url }}" class="gallery-open"{{ with .url }} target="_blank" rel="noopener"{{ end }}>
+        <img class="gallery-thumb" src="{{ $dir }}thumb.jpg" alt="" width="800" height="500" loading="lazy">
+        <div class="gallery-name">{{ .title }}</div>
+      </a>
+      <div class="gallery-desc">{{ .desc }}</div>
+      {{ with .post }}
+      {{ range first 1 (where site.RegularPages "Title" .) }}
+      <a href="{{ .RelPermalink }}" class="gallery-post">글 읽기</a>
+      {{ end }}
+      {{ end }}
+    </div>
+    {{ end }}
+  </div>
+
+  <a href="{{ "/" | relURL }}" class="back-link">← Back to home</a>
+</div>
+{{ end }}

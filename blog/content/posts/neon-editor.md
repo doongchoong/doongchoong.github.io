@@ -17,7 +17,7 @@ theme: dark
   .ne-frame { display:block; width:100%; aspect-ratio:4/3; border:0; border-radius:8px; margin:0 0 2rem; background:#050506; }
   @media (max-width:600px) { .ne-frame { aspect-ratio:3/4; } }
 </style>
-<iframe class="ne-frame" src="/static/neon-editor/" title="neon-editor" loading="lazy"></iframe>
+<iframe class="ne-frame" src="/works/neon-editor/" title="neon-editor" loading="lazy"></iframe>
 {{< /raw >}}
 
 * 화면을 클릭하면 데모가 멈추고 직접 입력할 수 있다.

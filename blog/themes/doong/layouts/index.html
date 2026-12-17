@@ -1,12 +1,13 @@
 {{ define "main" }}
 <div class="page-container">
   <div class="content-column">
+    {{ partial "nav.html" . }}
     <div class="section">
       {{ with .Site.GetPage "_about" }}
         {{ .Content }}
       {{ end }}
-    </div>    
-    
+    </div>
+
     <div class="section">
       <div class="works-title">Writing</div>
 

@@ -125,6 +125,64 @@
   margin-top: 20px;
 }
 
+/* /works/ 작품 카드 */
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 32px 24px;
+  margin-bottom: 40px;
+}
+
+@media (max-width: 600px) {
+  .gallery { grid-template-columns: 1fr; }
+}
+
+.gallery-open {
+  display: block;
+  text-decoration: none;
+  color: var(--text);
+}
+
+.gallery-thumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8 / 5;
+  object-fit: cover;
+  box-sizing: border-box;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--code-bg);
+  transition: opacity 0.2s;
+}
+
+.gallery-open:hover .gallery-thumb {
+  opacity: 0.85;
+}
+
+.gallery-name {
+  margin-top: 10px;
+  font-weight: 600;
+  transition: color 0.2s;
+}
+
+.gallery-open:hover .gallery-name {
+  color: var(--link);
+}
+
+.gallery-desc {
+  margin-top: 2px;
+  color: var(--subtle);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.gallery-post {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 14px;
+}
+
 /* 404 (JS가 꺼져 있을 때만 보임) */
 .not-found-container {
   display: flex;

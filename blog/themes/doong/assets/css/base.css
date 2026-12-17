@@ -85,6 +85,25 @@ a:hover {
   color: var(--link-hover);
 }
 
+/* 상단 메뉴 (partials/nav.html). 오른쪽 여백은 테마 버튼 자리 */
+.site-nav {
+  display: flex;
+  gap: 18px;
+  margin-bottom: 40px;
+  padding-right: 44px;
+  font-size: 15px;
+}
+
+.site-nav a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.site-nav a:hover,
+.site-nav a.current {
+  color: var(--text);
+}
+
 .back-link {
   display: inline-block;
   margin-top: 50px;

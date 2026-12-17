@@ -230,6 +230,10 @@
     <changefreq>daily</changefreq>
     <priority>0.5</priority>
   </url><url>
+    <loc>https://doongchoong.github.io/works/</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.5</priority>
+  </url><url>
     <loc>https://doongchoong.github.io/about/</loc>
     <changefreq>daily</changefreq>
     <priority>0.5</priority>
