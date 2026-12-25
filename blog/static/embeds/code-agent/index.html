@@ -1,0 +1,116 @@
+<!doctype html>
+<!--
+  코드 에이전트의 채팅 패널에 녹화한 대화(data.js)를 재생한다. 글에서 iframe으로 싣는다.
+  /embeds/code-agent/              채팅: 화면에 보이면 처음부터 재생
+  /embeds/code-agent/?view=runlog  다 끝난 상태의 실행 기록 탭
+  패널 파일(chat.js 등)은 에이전트 저장소의 media/를 그대로 복사한 것이다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>코드 에이전트 채팅 화면</title>
+<script>
+  // 블로그의 밝은/어두운 테마를 따라간다
+  (function () {
+    var root = document.documentElement, p = null;
+    try { p = window.parent !== window ? window.parent.document : null; } catch (e) {}
+    function sync() {
+      var t = p && p.documentElement.dataset.theme;
+      if (t) root.dataset.theme = t; else delete root.dataset.theme;
+    }
+    sync();
+    if (p) new MutationObserver(sync).observe(p.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  })();
+</script>
+<link rel="stylesheet" href="chat.css">
+<style>
+  .ca-app { height: calc(100vh - 34px); }
+  .again { display: flex; justify-content: flex-end; align-items: center; height: 34px; padding: 0 8px; border-top: 1px solid var(--ca-border); }
+  .again button { border: 0; background: none; color: var(--ca-link); font-size: 12px; cursor: pointer; }
+  .runlog .ca-app { height: 100vh; }
+  .runlog .again { display: none; }
+  /* 모의 모델이라 걸린 시간과 토큰은 뜻이 없어 뺀다 */
+  .ca-rl-meta, .ca-rl-turn-time, .ca-rl-turn-meta, .ca-rl-summary { display: none; }
+  .ca-rl-row { grid-template-columns: 74px minmax(0, 1fr); }
+  .ca-rl-detail { padding-left: 12px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="again"><button type="button" id="again">↻ 처음부터 다시</button></div>
+<script src="data.js"></script>
+<script>
+  // 호스트(IDE) 흉내: 화면이 보낸 것에 녹화한 내용으로 답한다
+  var D = window.DEMO, RUNLOG = /[?&]view=runlog\b/.test(location.search), timer = 0, playing = false;
+  var CALM = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function deliver(m) { window.codeAgent.receive(m); }
+  /** 메시지를 보내기 전에 쉬는 시간(ms) */
+  function pause(m, prev) {
+    if (m.type === 'delta') return prev && prev.type === 'delta' ? 26 : 750;
+    if (m.type === 'user') return 500;
+    if (m.type === 'assistantEnd') return prev && prev.type === 'delta' ? 250 : 750;
+    if (m.type === 'toolStart') return 250;
+    if (m.type === 'todos') return 200;
+    if (m.type === 'toolEnd') return /^call_[46]b?$/.test(m.id) ? 1300 : 450;
+    return 0;
+  }
+  function stop() { clearTimeout(timer); playing = false; }
+  function play() {
+    stop(); playing = true;
+    var i = 0;
+    (function next() {
+      if (i >= D.chat.length) { playing = false; return; }
+      var m = D.chat[i], prev = D.chat[i - 1]; i++;
+      timer = setTimeout(function () { deliver(m); next(); }, pause(m, prev));
+    })();
+  }
+  function restart() { stop(); deliver({ type: 'cleared' }); D.init.forEach(deliver); play(); }
+  window.codeAgentHostPost = function (json) {
+    var m = JSON.parse(json);
+    setTimeout(function () {
+      switch (m.type) {
+        case 'copy': if (navigator.clipboard) navigator.clipboard.writeText(m.text); break;
+        case 'runLog': deliver({ type: 'runLog', id: D.id, title: D.title, events: D.events }); document.querySelector('.ca-rl-list').scrollTop = 0; break;
+        case 'runLogRequest': {
+          var c = D.counts[m.n], sent = D.messages.slice(0, c[0]);
+          deliver({ type: 'runLogRequest', id: D.id, n: m.n, messages: sent, tools: D.tools, fresh: sent.map(function (_, i) { return i >= c[1]; }) });
+          break;
+        }
+        case 'listSessions': deliver({ type: 'sessionList', items: [{ id: D.id, title: D.title, updatedAt: Date.now(), turns: 1 }], current: D.id, enabled: true }); break;
+        case 'fileSearch': deliver({ type: 'fileResults', id: m.id, query: m.query, items: ['src/orderService.js', 'test/orderService.test.js', 'AGENTS.md'].filter(function (f) { return f.toLowerCase().indexOf(String(m.query || '').toLowerCase()) >= 0; }).map(function (path) { return { path: path }; }) }); break;
+        case 'setEditMode': deliver({ type: 'editMode', mode: m.mode, chosen: m.mode }); break;
+        case 'setCompression': deliver({ type: 'compression', on: m.on === true }); break;
+        case 'stop': stop(); deliver({ type: 'notice', text: '중단했습니다.' }); deliver({ type: 'phase', text: '' }); deliver({ type: 'busy', busy: false }); break;
+        case 'send': deliver({ type: 'notice', text: '녹화한 대화를 재생하는 화면이라 새 질문에는 답하지 못합니다.' }); deliver({ type: 'busy', busy: false }); break;
+        case 'newChat': case 'rewind': restart(); break;
+      }
+    }, 0);
+  };
+</script>
+<script src="markdown.js"></script>
+<script src="highlight.js"></script>
+<script src="panel-kit.js"></script>
+<script src="diff-view.js"></script>
+<script src="run-log.js"></script>
+<script src="chat.js"></script>
+<script>
+  D.init.forEach(deliver);
+  document.getElementById('again').onclick = restart;
+  if (RUNLOG) {
+    document.body.classList.add('runlog');
+    D.chat.forEach(deliver);
+    Array.from(document.querySelectorAll('[role="tab"]')).filter(function (b) { return /실행 기록/.test(b.textContent); })[0].click();
+  } else if (CALM) {
+    D.chat.forEach(deliver);
+  } else {
+    // 글에서 이 화면이 보일 때 시작한다
+    var io = new IntersectionObserver(function (es) {
+      if (es[0].isIntersecting) { io.disconnect(); play(); }
+    }, { threshold: 0.4 });
+    io.observe(document.getElementById('app').firstElementChild || document.body);
+  }
+</script>
+</body>
+</html>
