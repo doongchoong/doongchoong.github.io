@@ -1,0 +1,177 @@
+<!doctype html>
+<!--
+  버전 비교 화면. 버전 목록은 tools/history.mjs 가 versions.js 에 적는다(이 파일은 고치지 않아도 된다). 영어로 볼 때의 제목과 설명은 english.js 에 손으로 적는다.
+  파일을 바로 열어도 사진은 보인다. '걸어 보기'는 개발 서버로 열었을 때만 된다: http://localhost:5180/work-history/
+-->
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>아쿠아리움 작업 기록</title>
+  <link rel="icon" href="data:," />
+  <script>
+    // 수족관 화면에서 고른 말로 보여 준다. 고른 적이 없으면 브라우저의 말 (index.html, src/ui/lang.js 와 같은 규칙)
+    let to = null; try { to = localStorage.getItem('aquarium.lang'); } catch { /* 저장이 막힌 창 */ }
+    document.documentElement.lang = to === 'ko' || to === 'en' ? to : /^ko/i.test(navigator.language) ? 'ko' : 'en';
+  </script>
+  <style>
+    :root { --ink: #e8f0f5; --soft: #9db1bf; --line: rgba(160, 200, 220, 0.16); --panel: rgba(9, 19, 28, 0.82); --accent: #63c7dc; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0a131b; color: var(--ink); font: 14px/1.55 system-ui, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; word-break: keep-all; }
+    main { width: min(100% - 40px, max(720px, (100vh - 176px) * 16 / 9)); margin: 0 auto; padding: 20px 0 48px; }
+    header { display: flex; align-items: baseline; gap: 16px; }
+    h1 { margin: 0; font-size: 19px; }
+    #lang { display: flex; gap: 4px; margin-left: auto; }
+    #lang button { padding: 2px 8px; border-color: transparent; background: none; color: var(--soft); }
+    #lang button:hover { color: var(--ink); }
+    #lang button[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
+    p { margin: 2px 0 0; color: var(--soft); }
+    kbd { font: inherit; color: var(--ink); }
+    button, select, .walk { font: inherit; color: var(--ink); background: rgba(140, 190, 215, 0.1); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; text-decoration: none; }
+    button:hover, .walk:hover { background: rgba(140, 190, 215, 0.2); }
+    button[aria-pressed="true"] { border-color: var(--accent); background: rgba(99, 199, 220, 0.2); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    #places { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; }
+    /* 폰에서는 옆으로 미는 한 줄. 단추를 눌렀을 때 바로 위의 비교 사진이 보인다 */
+    @media (max-width: 700px) { #places { flex-wrap: nowrap; margin-inline: -20px; padding-inline: 20px; overflow-x: auto; } #places button { flex: none; } }
+
+    /* 비교: 오른쪽 버전 위에 왼쪽 버전을 겹치고, 선의 왼쪽만 남긴다 */
+    #viewer { --x: 50%; position: relative; margin-top: 14px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: #050b10; }
+    #viewer img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    #left { clip-path: inset(0 calc(100% - var(--x)) 0 0); }
+    #split { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; -webkit-appearance: none; background: none; cursor: ew-resize; outline: none; touch-action: pan-y; }
+    #split::-webkit-slider-thumb { -webkit-appearance: none; width: 1px; height: 100%; background: none; }
+    #split::-moz-range-thumb { width: 1px; height: 100%; border: 0; background: none; }
+    #edge { position: absolute; top: 0; bottom: 0; left: var(--x); width: 2px; margin-left: -1px; background: rgba(232, 240, 245, 0.85); pointer-events: none; }
+    #edge svg { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--panel); border: 2px solid rgba(232, 240, 245, 0.85); }
+    #split:focus-visible + #edge svg { outline: 2px solid var(--accent); outline-offset: 2px; }
+    #viewer select { position: absolute; top: 12px; max-width: 42%; background: var(--panel); font-weight: 600; }
+    #leftPick { left: 12px; }
+    #rightPick { right: 12px; }
+
+    #versions { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 26px 18px; margin-top: 26px; }
+    .shot { display: block; position: relative; width: 100%; padding: 0; overflow: hidden; aspect-ratio: 16 / 9; background: #050b10; }
+    .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .shot span { position: absolute; left: 8px; bottom: 8px; padding: 1px 8px; border-radius: 4px; background: var(--panel); color: var(--accent); font-weight: 600; }
+    .shot span:empty { display: none; }
+    h2 { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 0; font-size: 15px; }
+    h2 time { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--soft); font-variant-numeric: tabular-nums; }
+    .do { display: flex; gap: 6px; margin-top: 10px; white-space: nowrap; }
+    /* 그 버전에 없던 자리: 사진을 비우고 글로 알린다. 비교에서는 없는 쪽만 비운다 */
+    img[hidden] { display: none !important; }
+    .none::after { content: "이 버전에는 이 자리 사진이 없습니다"; position: absolute; inset: 0; display: grid; place-items: center; padding: 0 12px; text-align: center; color: var(--soft); }
+    #viewer::after { padding: 0 30px; }
+    #viewer:has(#left[hidden]) #right { clip-path: inset(0 0 0 var(--x)); }
+    #viewer:has(#left[hidden])::after { right: calc(100% - var(--x)); }
+    #viewer:has(#right[hidden])::after { left: var(--x); }
+    #viewer:has(#left[hidden]):has(#right[hidden])::after { inset: 0; }
+    :lang(en) .none::after { content: "No photo of this spot in this version"; }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1></h1><div id="lang" role="group" aria-label="언어 · Language"></div></header>
+    <p id="how"></p>
+    <section id="viewer">
+      <img id="right" alt="" /><img id="left" alt="" />
+      <input id="split" type="range" min="0" max="100" step="0.1" value="50" />
+      <div id="edge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#e8f0f5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 8 5.5 12l4 4M14.5 8l4 4-4 4" /></svg></div>
+      <select id="leftPick"></select>
+      <select id="rightPick"></select>
+    </section>
+    <nav id="places"></nav>
+    <section id="versions"></section>
+  </main>
+
+  <!-- 개발 서버는 이 폴더의 변화를 지켜보지 않아서 옛 목록을 기억했다가 내줄 수 있다. 열 때마다 주소를 달리해 새로 읽는다 -->
+  <script>for (const file of ['versions.js', 'english.js']) document.write(`<script src="${file}?${Date.now()}"><\/script>`);</script>
+  <script>
+    const versions = window.VERSIONS ?? [], last = versions.length - 1, $ = (id) => document.getElementById(id), root = document.documentElement;
+    const el = (tag, props = {}, ...children) => { const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; };
+    const light = window.LIGHT;                                    // 인터넷에 올리는 가벼운 판(tools/history-web.mjs)이면 줄인 사진의 확장자. 걸어 보는 빌드는 없다
+    const served = location.protocol.startsWith('http');           // 파일로 바로 열면 빌드가 실행되지 않는다
+    const places = [...new Map(versions.flatMap((v) => v.shots.map((s) => [s.name, s.label])))];
+
+    // [한국어, 영어] 에서 지금 말을 고른다. 아직 영어로 적지 않은 버전과 자리는 한국어로 나온다
+    const { versions: told = {}, places: spots = {} } = window.ENGLISH ?? {}, english = () => root.lang === 'en', t = (words) => words[english() ? 1 : 0];
+    const texts = (v) => (english() && told[v.id]) || [v.title, v.note], place = ([name, label]) => (english() && spots[name]) || label;
+
+    // 지금 보는 것: 자리, 왼쪽 버전, 오른쪽 버전. 주소 끝에 적어 두어 새로고침해도 그대로 있다 (#side/v01/v03)
+    const [p, a, b] = location.hash.slice(1).split('/'), find = (id, or) => { const i = versions.findIndex((v) => v.id === id); return i < 0 ? or : i; };
+    const now = { place: Math.max(0, places.findIndex(([name]) => name === p)), left: find(a, 0), right: find(b, last) };
+    const chosen = { left: now.left, right: now.right };          // 직접 고른 두 버전. 자리를 바꾸면 되도록 여기로 돌아온다
+    let tabs = [], cards = [];
+
+    function photo(img, v) {
+      const [name] = places[now.place], shot = v.shots.find((s) => s.name === name);
+      img.hidden = !shot;
+      if (shot) img.src = `${shot.from ?? v.id}/${name}.${light ?? 'jpg'}`;      // from : 가벼운 판에서, 그대로인 자리는 앞 버전의 사진을 함께 쓴다
+      img.alt = `${v.id} ${texts(v)[0]}, ${place(places[now.place])}`;
+      img.parentElement.classList.toggle('none', [...img.parentElement.querySelectorAll('img')].some((i) => i.hidden));
+    }
+
+    function show(change = {}) {
+      Object.assign(now, change);
+      if ('place' in change) {                                     // 골라 둔 버전에 없던 자리면 처음 생긴 버전(왼쪽)과 지금(오른쪽)을 견준다
+        const has = (v) => v.shots.some((s) => s.name === places[now.place][0]);
+        now.left = has(versions[chosen.left]) ? chosen.left : versions.findIndex(has);
+        now.right = has(versions[chosen.right]) ? chosen.right : last;
+      } else Object.assign(chosen, change);
+      photo($('right'), versions[now.right]); photo($('left'), versions[now.left]);
+      $('leftPick').value = now.left; $('rightPick').value = now.right;
+      tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === now.place)));
+      cards.forEach(({ img, side }, i) => {
+        photo(img, versions[i]);
+        side.textContent = [i === now.left && t(['왼쪽', 'Left']), i === now.right && t(['오른쪽', 'Right'])].filter(Boolean).join(' · ');
+      });
+      try { history.replaceState(null, '', `#${places[now.place][0]}/${versions[now.left].id}/${versions[now.right].id}`); } catch { /* 주소를 못 바꾸는 창 */ }
+    }
+
+    /** 글자가 든 것을 지금 말로 모두 다시 만든다 */
+    function render() {
+      const name = document.title = t(['아쿠아리움 작업 기록', 'Aquarium, step by step']), open = t(['npm run dev 를 켜고 http://localhost:5180/work-history/ 로 여세요.', 'start npm run dev and open http://localhost:5180/work-history/.']);
+      document.querySelector('h1').textContent = name;
+      $('lang').replaceChildren(...[['ko', '한국어'], ['en', 'English']].map(([id, text]) => {
+        const pick = el('button', { type: 'button', lang: id, textContent: text, onclick: () => { root.lang = id; try { localStorage.setItem('aquarium.lang', id); } catch { /* 저장이 막힌 창 */ } render(); } });
+        pick.setAttribute('aria-pressed', String(id === root.lang));
+        return pick;
+      }));
+      for (const [id, words] of [['places', ['비교할 자리', 'Spots to compare']], ['viewer', ['두 버전 비교', 'Two versions side by side']], ['split', ['두 버전의 경계', 'Line between the two versions']],
+        ['leftPick', ['왼쪽 버전', 'Left version']], ['rightPick', ['오른쪽 버전', 'Right version']], ['versions', ['버전 목록', 'All versions']]]) $(id).setAttribute('aria-label', t(words));
+      $('viewer').hidden = !versions.length;
+      if (!versions.length) {
+        $('how').textContent = window.VERSIONS ? t(['아직 남긴 버전이 없습니다. npm run history 로 첫 버전을 남기세요.', 'No versions yet. Save the first one with npm run history.'])
+          : t([`이 창에서는 버전 목록과 사진을 읽을 수 없습니다. ${open}`, `The versions and photos cannot be read in this window. To see them, ${open}`]);
+        return;
+      }
+      $('how').textContent = t(['가운데 선을 끌면 같은 자리를 두 버전으로 비교합니다. 숫자 키로 자리를 바꿀 수 있습니다.', 'Drag the line to compare two versions of the same spot. Number keys change the spot.'])
+        + (served || light ? '' : t([` 버전별로 걸어 보려면 ${open}`, ` To walk around in a version, ${open}`]));
+
+      tabs = places.map((spot, i) => el('button', { type: 'button', textContent: place(spot), onclick: () => show({ place: i }) }));
+      $('places').replaceChildren(...tabs);
+      for (const pick of [$('leftPick'), $('rightPick')]) pick.replaceChildren(...versions.map((v, i) => el('option', { value: i, textContent: `${v.id} ${texts(v)[0]}` })));
+      cards = versions.map((v, i) => {
+        const img = el('img', { loading: 'lazy' }), side = el('span'), [title, note] = texts(v), text = t(i ? ['앞 버전과 비교', 'See what changed'] : ['지금과 비교', 'Compare with now']);
+        const compare = () => { show(i ? { left: i - 1, right: i } : { left: 0, right: last }); $('viewer').scrollIntoView({ block: 'nearest' }); };
+        return { img, side, card: el('article', {},
+          el('button', { type: 'button', className: 'shot', title: text, onclick: compare }, img, side),
+          el('h2', {}, `${v.id} ${title}`, el('time', { textContent: v.day })),
+          el('p', { textContent: note }),
+          el('div', { className: 'do' }, el('button', { type: 'button', textContent: text, onclick: compare }),
+            ...(served && !light ? [el('a', { className: 'walk', href: `${v.id}/play/`, target: '_blank', rel: 'noopener', textContent: t(['걸어 보기', 'Walk around']) })] : []))) };
+      });
+      $('versions').replaceChildren(...cards.map(({ card }) => card));
+      show();
+    }
+
+    for (const [pick, key] of [[$('leftPick'), 'left'], [$('rightPick'), 'right']]) pick.addEventListener('change', () => show({ [key]: Number(pick.value) }));
+    $('split').addEventListener('input', (e) => $('viewer').style.setProperty('--x', `${e.target.value}%`));
+    addEventListener('keydown', (e) => {
+      const n = Number(e.key);
+      if (n >= 1 && n <= places.length && !e.metaKey && !e.ctrlKey && !e.altKey && e.target.tagName !== 'SELECT') show({ place: n - 1 });
+    });
+    render();
+  </script>
+</body>
+</html>

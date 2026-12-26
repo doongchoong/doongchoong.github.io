@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a131b" />
+  <!-- 폰에서 홈 화면에 추가해 열면 주소창 없이 꽉 찬다 -->
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>아쿠아리움</title>
+  <link rel="icon" href="data:," />
+  <script>
+    // 어느 말로 보여 줄지 먼저 정한다: 전에 고른 말, 없으면 브라우저의 말. 불을 켜는 동안의 안내부터 그 말로 나온다 (src/ui/lang.js 가 이어받는다)
+    let saved;
+    try { saved = localStorage.getItem('aquarium.lang'); } catch { /* 저장이 막힌 창 */ }
+    document.documentElement.lang = ['ko', 'en'].includes(saved) ? saved : navigator.language.startsWith('ko') ? 'ko' : 'en';
+    // 열다가 멈추면 까닭을 적는다. 폰에서는 콘솔을 볼 수 없어 이 글이 유일한 실마리이다
+    for (const type of ['error', 'unhandledrejection']) addEventListener(type, (e) => { const why = document.getElementById('why'); if (why) why.textContent ||= e.reason?.message || e.message; });
+  </script>
+  <script type="module" crossorigin src="./assets/index-Dwm2MbYJ.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CjLkMjVu.css">
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="marks" aria-hidden="true"></div>
+  <div id="wait" role="status">
+    <p lang="ko">수족관에 불을 켜는 중입니다<small>처음 열 때는 10초 남짓 걸립니다</small></p>
+    <p lang="en">Turning on the aquarium lights<small>The first time takes about 10 seconds</small></p>
+    <small id="why"></small>
+  </div>
+  <div id="hud"></div>
+  <div id="menu"></div>
+</body>
+</html>

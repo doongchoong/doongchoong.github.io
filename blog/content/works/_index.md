@@ -5,6 +5,9 @@ description: "작업물"
 # post는 관련 글의 title이다. 없으면 뺀다.
 # url은 다른 곳에 배포된 작품의 주소다. 있으면 카드가 그 주소를 새 탭으로 열고, dir 폴더에는 thumb.jpg만 둔다.
 works:
+  - dir: aquarium
+    title: 아쿠아리움
+    desc: 지하 12층 깊이의 원통형 수조를 1인칭으로 돌아다닌다. 층마다 사는 동물이 다르고, 큰 창 앞으로 고래상어와 혹등고래가 지나간다.
   - dir: darkfps
     title: DoongChoong Castle
     desc: 달빛이 떨어지는 석조 홀을 1인칭으로 돌아다닌다. 점프대와 포탈이 있고 검을 휘두를 수 있다.
