@@ -5,6 +5,9 @@ description: "작업물"
 # post는 관련 글의 title이다. 없으면 뺀다.
 # url은 다른 곳에 배포된 작품의 주소다. 있으면 카드가 그 주소를 새 탭으로 열고, dir 폴더에는 thumb.jpg만 둔다.
 works:
+  - dir: whale-glasses
+    title: 고래 안경
+    desc: 둥근 색안경 속으로 혹등고래가 헤엄쳐 지나간다. 마우스나 손가락을 따라 고개를 돌리고, 누르면 불이 꺼진다.
   - dir: humpback-whale
     title: 혹등고래
     desc: 혹등고래를 3인칭으로 따라가며 바다를 헤엄친다. 물 위로 뛰어올랐다가 거품을 끌고 가라앉고, 기포로 그물을 쳐 멸치를 몰아 삼킨다.
