@@ -1,0 +1,38 @@
+<!doctype html>
+<!--
+  2D-리깅 글의 원리 그림. 글에서 iframe으로 싣는다. 손잡이를 움직일 때만 다시 그린다.
+  /embeds/rig-2d/?show=layers  겹을 벌려 본다
+  /embeds/rig-2d/?show=net     그물이 그림을 당기는 것
+  /embeds/rig-2d/?show=goal    점마다 적어 둔 목적지
+  /embeds/rig-2d/?show=flat    통째로 돌린 것과 측정한 만큼 당긴 것
+  그림은 고래 안경(works/whale-glasses)의 겹을 864x1152 로 줄인 것이고, 눈알과 안경은 작품에서 코드로 그리는 것을 그림으로 떠 둔 것이다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>2D 리깅의 원리</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: #f3edf1; color: #2b2233; font: 14px/1.4 system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif; }
+  .stage { position: relative; flex: 1; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px 14px; }
+  .bar label { white-space: nowrap; font-weight: 600; }
+  .bar output { width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+  .bar button { padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .bar button:hover { color: #2f74e6; }
+  .bar button:focus-visible { outline: 2px solid #2f74e6; outline-offset: 2px; border-radius: 6px; }
+  input[type=range] { flex: 1; min-width: 0; height: 28px; margin: 0; accent-color: #2f74e6; cursor: pointer; }
+  input[type=range]:focus-visible { outline: 2px solid #2f74e6; outline-offset: 2px; border-radius: 6px; }
+  .fail { position: absolute; inset: 0; display: grid; place-items: center; }
+</style>
+</head>
+<body>
+<div class="stage"><canvas id="pic" role="img"></canvas><canvas id="ink" aria-hidden="true"></canvas></div>
+<div class="bar"><label for="k"></label><input id="k" type="range" autocomplete="off"><output for="k"></output></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

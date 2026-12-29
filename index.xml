@@ -6,8 +6,15 @@
     <description>Recent content on 둥충코딩</description>
     <generator>Hugo</generator>
     <language>ko-kr</language>
-    <lastBuildDate>Fri, 25 Dec 2026 11:21:55 +0900</lastBuildDate>
+    <lastBuildDate>Tue, 29 Dec 2026 22:16:00 +0900</lastBuildDate>
     <atom:link href="https://doongchoong.github.io/index.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>2D-리깅</title>
+      <link>https://doongchoong.github.io/posts/2d-%EB%A6%AC%EA%B9%85/</link>
+      <pubDate>Tue, 29 Dec 2026 22:16:00 +0900</pubDate>
+      <guid>https://doongchoong.github.io/posts/2d-%EB%A6%AC%EA%B9%85/</guid>
+      <description>&lt;p&gt;2D 리깅을 시도해 보았다.&#xA;고정된 이미지를 분해해서 2.5D로 입체감을 주면서 움직일 수 있게 만드는 것이다.&#xA;아래는 결과물이다.&lt;/p&gt;&#xA;&#xA;&lt;style&gt;&#xA;  .wg-frame { display:block; width:100%; aspect-ratio:1/1; border:0; border-radius:8px; margin:0 0 2rem; }&#xA;  .rg-frame { display:block; width:100%; border:0; border-radius:8px; margin:1.2rem 0 1.6rem; background:#f3edf1; }&#xA;  .rg-layers { height:340px; } .rg-net, .rg-goal { height:560px; } .rg-flat { height:470px; }&#xA;  @media (max-width:600px) { .wg-frame { aspect-ratio:3/4; } .rg-layers { height:470px; } .rg-net, .rg-goal { height:430px; } .rg-flat { height:290px; } }&#xA;&lt;/style&gt;&#xA;&lt;iframe class=&#34;wg-frame&#34; src=&#34;https://doongchoong.github.io/works/whale-glasses/&#34; title=&#34;고래 안경&#34; loading=&#34;lazy&#34;&gt;&lt;/iframe&gt;&#xA;&#xA;&lt;p&gt;리깅은 원래 3D 모델에 뼈대를 심어서 움직일 수 있게 만드는 작업이다.&#xA;2D에서는 그림을 겹겹이 나누고 겹마다 움직일 수 있게 한다.&#xA;버튜버에 쓰는 Live2D도 비슷한 원리를 쓴다고 한다.&lt;/p&gt;</description>
+    </item>
     <item>
       <title>코드에이전트만들기</title>
       <link>https://doongchoong.github.io/posts/%EC%BD%94%EB%93%9C%EC%97%90%EC%9D%B4%EC%A0%84%ED%8A%B8%EB%A7%8C%EB%93%A4%EA%B8%B0/</link>
