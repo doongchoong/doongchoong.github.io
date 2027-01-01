@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#d8d0c5">
+<title>코스모스 향기</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🌸%3C/text%3E%3C/svg%3E">
+<style>html,body{overscroll-behavior:none;background:#d8d0c5;height:100%;margin:0;overflow:hidden}body{color:#2b211d;font:15px/1.5 Apple SD Gothic Neo,Noto Sans KR,sans-serif}#stage{cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;outline:none;height:100dvh;position:fixed;inset:0}#stage:focus-visible{box-shadow:inset 0 0 0 3px #a8431f}canvas{touch-action:none;opacity:0;width:100%;height:100%;transition:opacity .7s;display:block}.ready canvas{opacity:1}p{text-align:center;pointer-events:none;margin:0;padding:0 20px;position:fixed;left:0;right:0}#wait{opacity:0;animation:.5s 1.2s forwards late;top:46%}.ready #wait{display:none}#hint{bottom:max(22px, env(safe-area-inset-bottom));color:#f3e9dc;opacity:0;transition:opacity .8s}.ready #hint{opacity:.85;transition-delay:1s}.ready #hint.seen{opacity:0;transition-delay:0s}@keyframes late{to{opacity:1}}</style>
+  <script type="module" crossorigin src="./assets/show-iIkqQa9q.js"></script>
+</head>
+<body>
+<div id="stage" role="button" tabindex="0" aria-label="분홍 코스모스를 든 긴 머리 캐릭터. 누르면 꽃향기를 맡고 올려다보며 웃는다"><canvas id="c"></canvas></div>
+<p id="wait" role="status">그림을 불러오는 중</p>
+<p id="hint">누르면 꽃향기를 맡아요</p>
+<script>
+  const stage = document.getElementById('stage'), wait = document.getElementById('wait'), hint = document.getElementById('hint'), seen = () => hint.classList.add('seen');
+  const fail = () => { if (!document.body.classList.contains('ready')) wait.textContent = '그림을 다 불러오지 못했어요. 새로 고쳐 주세요.'; };
+  addEventListener('error', fail); addEventListener('unhandledrejection', fail);
+  stage.addEventListener('click', seen); setTimeout(seen, 20000);
+  stage.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); stage.click(); } });
+</script>
+</body>
+</html>
